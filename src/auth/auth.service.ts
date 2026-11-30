@@ -7,6 +7,14 @@ import { TokenService } from './token.service.js';
 
 type RequestMeta = { userAgent?: string; ipAddress?: string };
 
+type AdminCandidate = {
+  id: string;
+  email: string;
+  role: string;
+  googleId?: string | null;
+  adminGoogleId?: string | null;
+};
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -23,52 +31,73 @@ export class AuthService {
     }
 
     const email = identity.email.toLowerCase().trim();
-    const existingByGoogleId = await this.prisma.client.user.findUnique({ where: { googleId: identity.googleId } });
+
+    const existingByGoogleId = await this.prisma.client.user.findUnique({
+      where: { googleId: identity.googleId },
+    });
     if (existingByGoogleId) {
-      if (existingByGoogleId.role === 'ADMIN') {
-        const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
-        if (!adminEmail || existingByGoogleId.email.toLowerCase().trim() !== adminEmail) {
-          await this.audit.logCritical({ action: 'ADMIN_LOGIN_REJECTED', userId: existingByGoogleId.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
-          throw new UnauthorizedException('Admin access denied');
-        }
-      }
+      await this.verifyAdmin(existingByGoogleId, identity, meta);
+      await this.pinAdmin(existingByGoogleId, identity, meta);
       await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: existingByGoogleId.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
       return this.issueTokens(existingByGoogleId.id, meta);
     }
 
     const existingByEmail = await this.prisma.client.user.findUnique({ where: { email } });
     if (!existingByEmail) {
-      const user = await this.prisma.client.user.create({ data: { email, googleId: identity.googleId, name: identity.name } });
+      const user = await this.prisma.client.user.create({
+        data: { email, googleId: identity.googleId, name: identity.name },
+      });
       await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: user.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
       return this.issueTokens(user.id, meta);
     }
 
     if (existingByEmail.googleId == null) {
-      if (existingByEmail.role === 'ADMIN') {
-        const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
-        if (!adminEmail || email !== adminEmail) {
-          await this.audit.logCritical({ action: 'ADMIN_LOGIN_REJECTED', userId: existingByEmail.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
-          throw new UnauthorizedException('Admin access denied');
-        }
+      // First login for a seeded admin: verify the configured email, then
+      // bind the account to this Google `sub` so email alone can never claim it.
+      await this.verifyAdmin(existingByEmail, identity, meta);
+      const shouldPin = existingByEmail.role === 'ADMIN' && !existingByEmail.adminGoogleId;
+      const user = await this.prisma.client.user.update({
+        where: { id: existingByEmail.id },
+        data: {
+          googleId: identity.googleId,
+          ...(shouldPin ? { adminGoogleId: identity.googleId } : {}),
+        },
+      });
+      if (shouldPin) {
+        await this.audit.logCritical({
+          action: 'ADMIN_PINNED',
+          userId: user.id,
+          ip: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+          metadata: { provider: 'google', googleSub: identity.googleId },
+        });
       }
-      const user = await this.prisma.client.user.update({ where: { id: existingByEmail.id }, data: { googleId: identity.googleId } });
       await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: user.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
       return this.issueTokens(user.id, meta);
     }
 
     if (existingByEmail.googleId !== identity.googleId) {
-      await this.audit.logCritical({ action: 'LOGIN_REJECTED', ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google', reason: 'google_id_mismatch', userId: existingByEmail.id } });
+      if (existingByEmail.role === 'ADMIN') {
+        await this.audit.logCritical({
+          action: 'ADMIN_LOGIN_REJECTED',
+          userId: existingByEmail.id,
+          ip: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+          metadata: { provider: 'google', reason: 'google_sub_mismatch', googleSub: identity.googleId },
+        });
+      } else {
+        await this.audit.logCritical({
+          action: 'LOGIN_REJECTED',
+          ip: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+          metadata: { provider: 'google', reason: 'google_id_mismatch', userId: existingByEmail.id },
+        });
+      }
       throw new UnauthorizedException('Account already linked to a different Google account');
     }
 
-    if (existingByEmail.role === 'ADMIN') {
-      const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
-      if (!adminEmail || existingByEmail.email.toLowerCase().trim() !== adminEmail) {
-        await this.audit.logCritical({ action: 'ADMIN_LOGIN_REJECTED', userId: existingByEmail.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
-        throw new UnauthorizedException('Admin access denied');
-      }
-    }
-
+    await this.verifyAdmin(existingByEmail, identity, meta);
+    await this.pinAdmin(existingByEmail, identity, meta);
     await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: existingByEmail.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
     return this.issueTokens(existingByEmail.id, meta);
   }
@@ -89,6 +118,51 @@ export class AuthService {
   auditLogout(userId?: string) { this.audit.log({ action: 'LOGOUT', userId }); }
   async logoutAll(userId: string) { await this.tokens.revokeAll(userId); await this.audit.logCritical({ action: 'LOGOUT_ALL', userId }); return { success: true }; }
   metadata(req: import('express').Request): RequestMeta { return this.tokens.metadata(req); }
+
+  private async verifyAdmin(user: AdminCandidate, identity: GoogleIdentity, meta?: RequestMeta): Promise<void> {
+    if (user.role !== 'ADMIN') return;
+
+    const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase().trim();
+    const emailMatches = Boolean(
+      adminEmail &&
+      user.email.toLowerCase().trim() === adminEmail &&
+      identity.email.toLowerCase().trim() === adminEmail,
+    );
+    const pinnedSubMatches =
+      (!user.adminGoogleId || user.adminGoogleId === identity.googleId) &&
+      (!user.googleId || user.googleId === identity.googleId);
+
+    if (emailMatches && pinnedSubMatches) return;
+
+    await this.audit.logCritical({
+      action: 'ADMIN_LOGIN_REJECTED',
+      userId: user.id,
+      ip: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+      metadata: {
+        provider: 'google',
+        reason: emailMatches ? 'admin_google_sub_mismatch' : 'admin_email_mismatch',
+        googleSub: identity.googleId,
+      },
+    });
+    throw new UnauthorizedException('Admin access denied');
+  }
+
+  private async pinAdmin(user: AdminCandidate, identity: GoogleIdentity, meta?: RequestMeta): Promise<void> {
+    if (user.role !== 'ADMIN' || user.adminGoogleId) return;
+
+    await this.prisma.client.user.update({
+      where: { id: user.id },
+      data: { adminGoogleId: identity.googleId },
+    });
+    await this.audit.logCritical({
+      action: 'ADMIN_PINNED',
+      userId: user.id,
+      ip: meta?.ipAddress,
+      userAgent: meta?.userAgent,
+      metadata: { provider: 'google', googleSub: identity.googleId },
+    });
+  }
 
   private async issueTokens(userId: string, meta?: RequestMeta) {
     const { raw } = await this.tokens.issueRefreshToken(userId, undefined, undefined, meta);

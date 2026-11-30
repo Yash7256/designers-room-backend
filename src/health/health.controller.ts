@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
 import {
   HealthCheck,
@@ -24,8 +25,10 @@ export class HealthController {
     return { status: 'ok' };
   }
 
+  /** Pure liveness: no database and no rate-limit storage call. */
   @Get('live')
   @Public()
+  @SkipThrottle()
   live() {
     return { status: 'ok' };
   }

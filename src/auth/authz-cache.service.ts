@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SharedCacheService } from '../common/cache/shared-cache.service.js';
 import { UsersRepository, type UserProfile } from '../users/users.repository.js';
 
 const DEFAULT_TTL_SECONDS = 30;
@@ -18,6 +19,7 @@ export class AuthzCacheService {
   constructor(
     private readonly usersRepository: UsersRepository,
     config: ConfigService,
+    private readonly shared?: SharedCacheService,
   ) {
     this.ttlMs =
       config.get<number>('AUTHZ_CACHE_TTL_SECONDS', DEFAULT_TTL_SECONDS) * 1000;
@@ -37,19 +39,33 @@ export class AuthzCacheService {
       this.cache.delete(userId);
     }
 
+    // L1 is per warm instance; L2 is shared by every serverless instance.
+    const shared = await this.shared?.get<UserProfile | null>(this.key(userId));
+    if (shared) {
+      this.store(userId, shared);
+      return shared;
+    }
+
     const profile = await this.usersRepository.findById(userId);
     if (profile) {
       this.store(userId, profile);
+      void this.shared?.set(this.key(userId), profile, this.ttlMs / 1000);
     }
     return profile;
   }
 
   invalidate(userId: string): void {
     this.cache.delete(userId);
+    void this.shared?.del(this.key(userId));
   }
 
+  /** Clears this instance only; shared entries expire within one TTL. */
   clear(): void {
     this.cache.clear();
+  }
+
+  private key(userId: string): string {
+    return `authz:v1:${userId}`;
   }
 
   private store(userId: string, profile: UserProfile): void {

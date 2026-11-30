@@ -2,49 +2,36 @@
 
 ## Context
 
-`cookie-session` currently runs globally, so every request parses and may
-serialise the signed `oauth-state` cookie. Only the Google OAuth flow needs the
-session: the strategy stores anti-forgery state during `/auth/google` and reads
-it on `/auth/google/callback`.
+`cookie-session` stores the signed OAuth state and PKCE verifier during
+`GET /auth/google`, and the callback reads them from the same cookie. No other
+route uses the session.
 
-## Options considered
+## Decision
 
-### 1. Keep `cookie-session` global
-
-Rejected. It adds cookie parsing and signing work to every route, including
-public guidebook reads that never use a session.
-
-### 2. Replace `cookie-session` with a custom state store
-
-Rejected. It would change the OAuth flow and add risk for a small performance
-win.
-
-### 3. Mount the existing middleware on `/auth`
-
-Chosen. Express will run the unchanged `cookie-session` middleware only for
-`/auth` and its subpaths, which covers both OAuth endpoints.
-
-## Design
-
-Change only the registration:
+Mount the existing middleware only on `/auth`:
 
 ```ts
-app.use('/auth', cookieSession({ /* existing options unchanged */ }));
+app.use('/auth', cookieSession({ /* unchanged options */ }));
 ```
 
-No cookie name, secret, security flags, or max age change.
+The cookie name, signing secret, security flags, and max age are unchanged.
+
+## Alternatives considered
+
+- Keeping the middleware global adds cookie parsing and signing work to health,
+  static, and user-profile requests that never read the session.
+- Replacing `cookie-session` with a custom state store would change the OAuth
+  flow and increase risk for little benefit.
 
 ## Trade-offs
 
-- `req.session` is no longer available outside `/auth`. No application code
-  reads it there; the access-token and refresh-cookie flow remains unchanged.
-- Public and authenticated non-auth responses no longer run cookie-session
-  parsing and cannot receive its `Set-Cookie` header.
-- `/auth` responses keep the same OAuth state cookie behaviour and the existing
-  stronger private cache headers.
+- `req.session` is unavailable outside `/auth`; no retained route reads it there.
+- Non-auth responses cannot receive the OAuth state `Set-Cookie`.
+- OAuth and refresh cookie behaviour is unchanged.
 
 ## Verification
 
-- `GET /roadmaps` returns no `Set-Cookie`.
-- `/auth/google` still starts the OAuth flow and can set the state cookie.
-- `npm run build`, `npm test`, and `npm run lint`.
+- `GET /health/live` and `GET /` return no `Set-Cookie`.
+- `GET /auth/google` still sets the signed `oauth-state` cookie and starts the
+  flow with state and S256 PKCE.
+- `npm test`, `npm run build`, and `npm run lint` pass.

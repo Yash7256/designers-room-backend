@@ -2,6 +2,7 @@ import { Body, Controller, Get, Patch, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { UserProfileDto } from './dto/user-profile.dto.js';
 import type { UserProfile } from './users.repository.js';
 import { UsersService } from './users.service.js';
 
@@ -13,14 +14,15 @@ export class UsersController {
 
   @Get('me')
   getProfile(@Req() request: Request & { user: { profile: UserProfile } }) {
-    return request.user.profile;
+    return UserProfileDto.from(request.user.profile);
   }
 
   @Patch('me')
-  updateProfile(
+  async updateProfile(
     @Req() request: Request & { user: { userId: string } },
     @Body() dto: UpdateProfileDto,
   ) {
-    return this.usersService.updateProfile(request.user.userId, dto);
+    const profile = await this.usersService.updateProfile(request.user.userId, dto);
+    return UserProfileDto.from(profile);
   }
 }

@@ -18,7 +18,11 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
       clientSecret: config.getOrThrow<string>('GOOGLE_CLIENT_SECRET'),
       callbackURL: config.getOrThrow<string>('GOOGLE_CALLBACK_URL'),
       scope: ['openid', 'email', 'profile'],
+      // Passport stores the state and the PKCE verifier in the signed
+      // `oauth-state` cookie, then rejects callbacks whose state does not match.
+      // Google advertises S256 support in its OIDC discovery document.
       state: true,
+      pkce: true,
     });
   }
 

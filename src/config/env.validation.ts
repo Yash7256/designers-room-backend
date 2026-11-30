@@ -1,41 +1,113 @@
 import Joi from 'joi';
 
+export const PRODUCTION_CORS_ORIGIN = 'https://designersroom.anviklabs.site';
+export const PRODUCTION_GOOGLE_CALLBACK_URL = 'https://api.anviklabs.site/auth/google/callback';
+
 // On Vercel the app sits behind the Vercel router, so trust one proxy hop by
 // default. This makes req.ip and req.protocol (HTTPS detection) correct, which
 // Google OAuth state cookies and per-client rate limiting depend on. Set
 // TRUST_PROXY=2 when another proxy (e.g. Cloudflare) fronts Vercel.
 const onVercel = Boolean(process.env['VERCEL']);
 
+const PRODUCTION_REQUIRED_ENV_KEYS = [
+  'DATABASE_URL',
+  'DIRECT_DATABASE_URL',
+  'JWT_SECRET',
+  'OAUTH_STATE_SECRET',
+  'REFRESH_TOKEN_SECRET',
+  'CRON_SECRET',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GOOGLE_CALLBACK_URL',
+  'ADMIN_EMAIL',
+  'CORS_ORIGINS',
+  'WEB_APP_URL',
+  'UPSTASH_REDIS_REST_URL',
+  'UPSTASH_REDIS_REST_TOKEN',
+] as const;
+
+const SIGNING_SECRET_KEYS = [
+  'JWT_SECRET',
+  'OAUTH_STATE_SECRET',
+  'REFRESH_TOKEN_SECRET',
+  'CRON_SECRET',
+] as const;
+
+// These names existed in older local/seed setups. They must never reach a
+// production process, even if some other code path happens to read them.
+const forbiddenInProduction = () =>
+  Joi.any().when('NODE_ENV', {
+    is: 'production',
+    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+    then: Joi.any().forbidden(),
+    otherwise: Joi.any().optional(),
+  });
+
+function isPlaceholderSecret(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return (
+    normalized.includes('<') ||
+    normalized.includes('>') ||
+    normalized.includes('placeholder') ||
+    normalized.includes('changeme') ||
+    normalized.includes('change-me') ||
+    normalized.includes('change_me') ||
+    normalized.includes('replace-me') ||
+    normalized.includes('replace_me') ||
+    normalized.includes('your-secret') ||
+    normalized.includes('your_secret') ||
+    normalized.includes('example') ||
+    /^(.)\1+$/.test(normalized)
+  );
+}
+
 export const envValidationSchema = Joi.object({
   // Database
+  // Request traffic uses the pooled endpoint (PgBouncer / Neon / Supabase
+  // pooler). Migrations use DIRECT_DATABASE_URL from the Prisma config only.
   DATABASE_URL: Joi.string().uri().required(),
+  DIRECT_DATABASE_URL: Joi.string()
+    .uri()
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.required(),
+      otherwise: Joi.string().allow('').optional(),
+    }),
   DB_POOL_MAX: Joi.number().integer().min(1).max(20).default(3),
 
-  // JWT / OAuth secrets
+  // JWT / OAuth secrets. Every signing key has one purpose; reusing a value
+  // across purposes would let one leaked token compromise another subsystem.
   JWT_SECRET: Joi.string().min(32).required(),
-  OAUTH_STATE_SECRET: Joi.string().min(32).when('REFRESH_TOKEN_SECRET', {
-    is: Joi.exist(),
-    // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
-    then: Joi.optional(),
-    otherwise: Joi.required(),
-  }),
+  OAUTH_STATE_SECRET: Joi.string().min(32).required(),
   GOOGLE_CLIENT_ID: Joi.string().required(),
   GOOGLE_CLIENT_SECRET: Joi.string().min(1).required(),
-  GOOGLE_CALLBACK_URL: Joi.string().uri().required(),
+  // The value must match the redirect URI registered in Google Cloud exactly,
+  // including scheme, host, path, and the absence of a trailing slash.
+  GOOGLE_CALLBACK_URL: Joi.string()
+    .uri()
+    .required()
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.string().valid(PRODUCTION_GOOGLE_CALLBACK_URL),
+    }),
   REFRESH_TOKEN_SECRET: Joi.string().min(32).required(),
 
-  // CORS
-  CORS_ORIGINS: Joi.string().min(1).default('http://localhost:3000'),
+  // Cross-subdomain hint cookie for the SPA. Defaults to the anviklabs.site
+  // parent domain in production; contains no token and is JavaScript-readable.
+  COOKIE_DOMAIN: Joi.string().optional(),
 
-  // SameSite policy for the refresh cookie. Production defaults to 'none' when
-  // the API and the SPA are served from different sites (separate *.vercel.app
-  // hosts are different sites, since vercel.app is a public suffix): the
-  // browser then treats the frontend's API calls as cross-site and would drop
-  // a SameSite=Strict cookie. Set 'strict' or 'lax' when the API is served
-  // from the same site as the SPA.
-  COOKIE_SAMESITE: Joi.string()
-    .valid('strict', 'lax', 'none')
-    .default((parent) => (parent.NODE_ENV === 'production' ? 'none' : 'strict')),
+  // CORS / CSRF origin allowlist. Production is locked to one canonical origin.
+  CORS_ORIGINS: Joi.string()
+    .min(1)
+    .invalid('*')
+    .default('http://localhost:3000')
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.string().valid(PRODUCTION_CORS_ORIGIN).required(),
+    }),
 
   // Google account that receives ADMIN role on first successful OAuth login.
   ADMIN_EMAIL: Joi.string()
@@ -45,31 +117,37 @@ export const envValidationSchema = Joi.object({
 
   REFRESH_GRACE_SECONDS: Joi.number().integer().min(0).max(60).default(10),
   AUTHZ_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(300).default(30),
-  ENABLE_APP_COMPRESSION: Joi.boolean().default(true),
-  GUIDEBOOK_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(3600).default(60),
+  // Vercel's edge compresses responses, so app-level compression is off by
+  // default to keep cold starts and CPU per invocation low.
+  ENABLE_APP_COMPRESSION: Joi.boolean().default(false),
   AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(3650).default(365),
 
   // Required by the Vercel Cron cleanup endpoint in production.
   // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
   CRON_SECRET: Joi.string().min(32).when('NODE_ENV', { is: 'production', then: Joi.required() }),
 
-  // Cloudflare R2 object storage. All four variables are optional so the app
-  // boots without them, but they must be set together for the guidebook
-  // Markdown uploads and reads to work.
-  R2_ACCOUNT_ID: Joi.string().optional(),
-  R2_ACCESS_KEY_ID: Joi.string().optional(),
-  R2_SECRET_ACCESS_KEY: Joi.string().optional(),
-  R2_BUCKET_NAME: Joi.string().optional(),
+  // Shared rate-limit storage. Optional in development; required in production
+  // so throttling counters work across independent serverless instances.
+  UPSTASH_REDIS_REST_URL: Joi.string()
+    .uri()
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.required(),
+      otherwise: Joi.string().allow('').optional(),
+    }),
+  UPSTASH_REDIS_REST_TOKEN: Joi.string()
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.required(),
+      otherwise: Joi.string().allow('').optional(),
+    }),
 
-  // Resend transactional email. Optional so the API boots before email is
-  // configured, but sending requires both the API key and a verified sender.
-  RESEND_API_KEY: Joi.string().trim().allow('').optional(),
-  RESEND_FROM_EMAIL: Joi.string().trim().allow('').min(3).optional(),
-  RESEND_REPLY_TO: Joi.string()
-    .trim()
-    .allow('')
-    .email({ tlds: { allow: false } })
-    .optional(),
+  // Legacy password-style variables must never be present in production.
+  SEED_USER_PASSWORD: forbiddenInProduction(),
+  DEFAULT_PASSWORD: forbiddenInProduction(),
+  ADMIN_PASSWORD: forbiddenInProduction(),
 
   // Server
   // The Vercel router is always in front of the function, so on Vercel the
@@ -84,4 +162,53 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
-}).and('RESEND_API_KEY', 'RESEND_FROM_EMAIL');
+  WEB_APP_URL: Joi.string()
+    .uri()
+    .when('NODE_ENV', {
+      is: 'production',
+      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
+      then: Joi.string().uri().valid(PRODUCTION_CORS_ORIGIN).required(),
+      otherwise: Joi.string().uri().default('http://localhost:3000'),
+    }),
+})
+  .custom((value: Record<string, unknown>, helpers) => {
+    if (value['NODE_ENV'] === 'production') {
+      for (const key of PRODUCTION_REQUIRED_ENV_KEYS) {
+        const current = value[key];
+        if (current === undefined || current === null || current === '') {
+          return helpers.message({ custom: `${key} is required in production` });
+        }
+      }
+
+      if (value['DIRECT_DATABASE_URL'] === value['DATABASE_URL']) {
+        return helpers.message({
+          custom: 'DIRECT_DATABASE_URL must be a separate direct connection, not the pooled DATABASE_URL',
+        });
+      }
+
+      for (const key of SIGNING_SECRET_KEYS) {
+        const secret = value[key];
+        // Length and type are enforced above; this only catches values that
+        // look like an unreplaced template or a repeated-character filler.
+        if (typeof secret === 'string' && isPlaceholderSecret(secret)) {
+          return helpers.message({ custom: `${key} must not be a placeholder or default value in production` });
+        }
+      }
+    }
+
+    const presentSecrets = SIGNING_SECRET_KEYS.flatMap((key) => {
+      const secret = value[key];
+      return typeof secret === 'string' ? [[key, secret] as const] : [];
+    });
+    for (let index = 0; index < presentSecrets.length; index++) {
+      for (let other = index + 1; other < presentSecrets.length; other++) {
+        const [firstKey, firstValue] = presentSecrets[index]!;
+        const [secondKey, secondValue] = presentSecrets[other]!;
+        if (firstValue === secondValue) {
+          return helpers.message({ custom: `${firstKey} and ${secondKey} must be different values` });
+        }
+      }
+    }
+
+    return value;
+  });

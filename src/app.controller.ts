@@ -1,20 +1,17 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Header } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from './auth/decorators/public.decorator.js';
+import { LANDING_PAGE_HTML, LANDING_PAGE_ROBOTS_HEADER } from './common/http/landing-page.js';
 
 @ApiTags('meta')
 @Controller()
 export class AppController {
-  /** Service descriptor — lets the deployment URL be opened directly. */
+  /** Static service descriptor — lets the deployment URL be opened directly. */
   @Get()
   @Public()
-  root() {
-    return {
-      service: "Designer's Room API",
-      status: 'ok',
-      health: '/health',
-      ready: '/health/ready',
-      docs: '/api/docs',
-    };
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  @Header('X-Robots-Tag', LANDING_PAGE_ROBOTS_HEADER)
+  root(): string {
+    return LANDING_PAGE_HTML;
   }
 }

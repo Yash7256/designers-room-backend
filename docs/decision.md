@@ -1,59 +1,68 @@
-# Auth Cleanup & Hardening — Decisions
+# Auth API — decisions
 
-Single decision log for `docs/AUTH_IMPLEMENTATION_PLAN.md`. Every implementation
-decision is recorded here before the related task is committed.
+This log records the decisions that define the auth-only service.
 
-## Checklist
+## Scope
 
-- [x] C1 — Remove TOTP service and module wiring
-- [x] C2 — Remove TOTP from `AuthService`
-- [x] C3 — Remove TOTP routes from `AuthController`
-- [x] C4 — Drop TOTP tables from Prisma
-- [x] C5 — Remove `otplib`
-- [x] C6 — Remove TOTP environment config
-- [x] C7 — Remove dead duplicate guard
-- [x] C8 — Remove unused packages
-- [x] C9 — Remove unused cache module
-- [x] C10 — Fix stale README
-- [x] G1 — Prevent account takeover via email reuse
-- [x] G2 — Restrict admin sessions to `ADMIN_EMAIL`
-- [x] G3 — Remove insecure non-production secret defaults
-- [x] G4 — Validate OAuth redirect/state handling (already correct)
-- [x] T1 — Explicit access-token typing
-- [x] T2 — Refresh rotation grace window
-- [x] T3 — Real logout
-- [x] T4 — `logoutAll` invalidates live access tokens
-- [x] T5 — Rename OAuth-state secret
-- [x] A1 — Await security-critical audit writes
-- [x] A2 — Complete audit records
-- [x] M1 — Constant-time cron secret check
-- [ ] M2 — Guidebook visibility (report only)
-- [ ] M3 — Duplicate route sets (report only)
-- [ ] D1 — Fix dependency vulnerabilities
-- [ ] V1 — Final verification and report
+- Keep only the static root, health probes, Google OAuth/refresh/logout,
+  cleanup, and `GET`/`PATCH /users/me`.
+- Remove product features, their routes, tests, docs, content, database models,
+  email delivery, object storage, and seed/import scripts.
+- There is no password or email/password registration flow. A Google sign-in
+  creates the user account.
 
-## Decision log
+## Hosts and redirects
 
-### D-001 — Work on the plan's dedicated branch
+- `https://designersroom.anviklabs.site` is the single canonical host.
+- `vercel.json` uses `statusCode: 301` rather than `permanent: true` because
+  Vercel emits 308 for the latter.
+- The API remains at `https://api.anviklabs.site`; Vercel's CDN handles
+  HTTP-to-HTTPS upgrades.
 
-- Branch: `chore/auth-cleanup-hardening`.
-- Tasks are implemented strictly in plan order; one task per commit.
-- All decisions are recorded in this single file, `docs/decision.md`. No other
-  decision/master Markdown file will be created.
+## Cookies and CSRF
 
-### D-002 — Defer owner-only decisions
+- `__Host-refresh` includes `Path=/` because browsers require it for the
+  `__Host-` prefix.
+- CSRF protection uses an `Origin`/`Referer` allowlist, so the frontend needs no
+  custom header.
+- The `logged_in=1` hint must be readable by the web origin. It is therefore
+  scoped to `COOKIE_DOMAIN` rather than host-only, and contains no credential.
 
-- M2 and M3 are `DECISION REQUIRED` tasks. They will be documented and reported,
-  not changed, as required by the plan.
+## Rate limiting
 
-### D-003 — Combine C1–C3 in one commit
+- Four named policies replace the former feature-specific policies: `auth`
+  (10/min), `refresh` (30/min), `health-ready` (10/min), and `global` (100/min).
+- Upstash Redis REST is called with `fetch`; no additional Redis client package
+  is needed.
+- `/health/live` is intentionally unthrottled and DB-free.
 
-- Deleting `TotpService` (C1) makes the `AuthService` import (C2) and controller
-  routes (C3) uncompilable. To keep the branch green after every commit, C1–C3
-  are delivered together as one compile-safe cleanup commit.
+## Secrets and admin
 
-### D-004 — C4 migration idempotent
+- Four separate signing secrets are enforced and checked pairwise for
+  equality in every environment. Production also checks length, placeholders,
+  and the canonical `WEB_APP_URL`.
+- Anything previously committed or shared in chat must be rotated.
+- ADMIN is pinned by Google `sub` in `adminGoogleId` after the first successful
+  login. Email alone can bootstrap the role but cannot claim later sessions.
+- Every admin-route decision writes an audit event; the global `RolesGuard`
+  performs the check.
 
-- Generate migration with `prisma migrate dev` as instructed. Edit generated
-  SQL to use `DROP TABLE IF EXISTS` for `TotpRecoveryCode` and `TotpCredential`
-  only (per plan). Do not edit existing migration files.
+## OAuth
+
+- `oauth-state` is a signed cookie carrying state and the PKCE verifier.
+- PKCE uses S256 and the production callback URL must match Google Cloud
+  Console exactly.
+- Unverified Google emails are rejected.
+
+## Performance and data
+
+- Pooled `DATABASE_URL` serves requests. `DIRECT_DATABASE_URL` is required in
+  production for migrations and must be different. `DB_POOL_MAX=3` bounds each
+  serverless instance.
+- Shared Redis caching is retained only for authz profile lookups; caches for
+  removed product features were deleted.
+- App-level compression defaults to `false`; compression and Swagger are
+  dynamically imported.
+- The existing migration history is immutable. Removal is implemented as a new
+  forward migration using `DROP ... IF EXISTS` so older databases converge
+  safely.

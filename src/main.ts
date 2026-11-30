@@ -1,20 +1,22 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import compression from 'compression';
 import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import cookieSession from 'cookie-session';
 import helmetImport, { type HelmetOptions } from 'helmet';
 import { AppModule } from './app.module.js';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter.js';
-import { defaultCacheControl } from './common/http/cache-control.js';
+import { defaultCacheControl, privateCacheControl } from './common/http/cache-control.js';
+import { createCsrfMiddleware, normalizeOrigin } from './common/middleware/csrf.middleware.js';
 import { serverTimingMiddleware } from './common/middleware/server-timing.middleware.js';
 
 type HelmetFactory = (options?: Readonly<HelmetOptions>) => RequestHandler;
 
 const helmet = helmetImport as unknown as HelmetFactory;
+
+const CORS_ALLOWED_METHODS = ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+const CORS_ALLOWED_HEADERS = ['Accept', 'Authorization', 'Content-Type', 'X-Requested-With'] as const;
 
 export async function createNestApp(): Promise<INestApplication> {
   // abortOnError: false turns a bootstrap failure into a rejected promise
@@ -30,25 +32,30 @@ export async function createNestApp(): Promise<INestApplication> {
     'TRUST_PROXY',
     process.env['VERCEL'] ? 1 : 0,
   );
-  const corsOrigins = config
-    .get<string>('CORS_ORIGINS', '')
-    .split(',')
-    .map((o) => o.trim())
-    .filter(Boolean);
+  const corsOrigins = [
+    ...new Set(
+      config
+        .get<string>('CORS_ORIGINS', '')
+        .split(',')
+        .map((value) => normalizeOrigin(value.trim()))
+        .filter((value): value is string => value !== undefined),
+    ),
+  ];
+
+  app.use(privateCacheControl);
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.path === '/auth' || req.path.startsWith('/auth/')) {
-      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
-    }
-    const origin = req.get('origin');
-    if (origin && !corsOrigins.includes(origin)) {
+    const rawOrigin = req.get('origin');
+    if (rawOrigin && !corsOrigins.includes(normalizeOrigin(rawOrigin) ?? rawOrigin)) {
       res.status(403).json({ statusCode: 403, message: 'Origin is not allowed' });
       return;
     }
     next();
   });
+
+  // Cookie-authenticated endpoints must prove the request came from the
+  // configured frontend origin. Origin is preferred; Referer is the fallback.
+  app.use(createCsrfMiddleware(corsOrigins));
 
   // The catch-all rewrite routes /favicon.ico here; answer it directly.
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -70,7 +77,7 @@ export async function createNestApp(): Promise<INestApplication> {
     '/auth',
     cookieSession({
       name: 'oauth-state',
-      keys: [config.get<string>('OAUTH_STATE_SECRET') || config.getOrThrow<string>('REFRESH_TOKEN_SECRET')],
+      keys: [config.getOrThrow<string>('OAUTH_STATE_SECRET')],
       httpOnly: true,
       secure: nodeEnv === 'production',
       sameSite: 'lax',
@@ -84,13 +91,20 @@ export async function createNestApp(): Promise<INestApplication> {
 
   // Security middleware
   app.use(helmet());
-  if (config.get<boolean>('ENABLE_APP_COMPRESSION', true)) {
+  if (config.get<boolean>('ENABLE_APP_COMPRESSION', false)) {
+    // Loaded only when explicitly enabled; Vercel compresses at the edge.
+    const { default: compression } = await import('compression');
     app.use(compression());
   }
 
-  // CORS — only allow configured origins
+  // CORS — only allow configured origins with a fixed method/header allowlist.
   if (corsOrigins.length > 0) {
-    app.enableCors({ origin: corsOrigins, credentials: true });
+    app.enableCors({
+      origin: corsOrigins,
+      credentials: true,
+      methods: [...CORS_ALLOWED_METHODS],
+      allowedHeaders: [...CORS_ALLOWED_HEADERS],
+    });
   }
 
   // Validation
@@ -107,6 +121,8 @@ export async function createNestApp(): Promise<INestApplication> {
 
   // Swagger — disabled in production
   if (nodeEnv !== 'production') {
+    // Swagger is development-only; keep it out of the production bundle.
+    const { DocumentBuilder, SwaggerModule } = await import('@nestjs/swagger');
     const docConfig = new DocumentBuilder()
       .setTitle("Designer's Room API")
       .setVersion('1.0')
@@ -122,11 +138,18 @@ export async function createNestApp(): Promise<INestApplication> {
   return app;
 }
 
-async function bootstrap() {
+export async function bootstrap() {
   const app = await createNestApp();
-  const config = app.get(ConfigService);
-  const port = config.get<number>('PORT', 3000);
-  await app.listen(port);
+  try {
+    const config = app.get(ConfigService);
+    const port = config.get<number>('PORT', 3000);
+    await app.listen(port);
+  } catch (error) {
+    // A failed listen otherwise leaves Prisma handles open and the process
+    // hangs with only exitCode set. Close the app so it can terminate cleanly.
+    await app.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 // Vercel imports createNestApp through api/index.ts. Keep the local server

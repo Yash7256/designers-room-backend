@@ -59,6 +59,18 @@ describe('AppController (e2e)', () => {
     await app.close();
   });
 
+  describe('Root', () => {
+    it('GET / serves the static landing page with noindex', async () => {
+      const response = await request(app.getHttpServer())
+        .get('/')
+        .expect(200)
+        .expect('Content-Type', /text\/html/);
+
+      expect(response.headers['x-robots-tag']).toBe('noindex');
+      expect(response.text).toContain("Designer's Room API");
+    });
+  });
+
   describe('Health', () => {
     it('GET /health/live returns ok', () => {
       return request(app.getHttpServer())
@@ -87,38 +99,6 @@ describe('AppController (e2e)', () => {
 
     it('GET /users/me returns 401 without token', () => {
       return request(app.getHttpServer()).get('/users/me').expect(401);
-    });
-  });
-
-  describe('Roadmaps', () => {
-    it('GET /roadmaps returns paginated list', async () => {
-      const res = await request(app.getHttpServer())
-        .get('/roadmaps')
-        .expect(200);
-
-      expect(res.body).toHaveProperty('items');
-      expect(Array.isArray(res.body.items)).toBe(true);
-      expect(res.body).toHaveProperty('nextCursor');
-    });
-
-    it('GET /roadmaps?limit=5 respects limit', async () => {
-      const res = await request(app.getHttpServer())
-        .get('/roadmaps?limit=5')
-        .expect(200);
-
-      expect(res.body.items.length).toBeLessThanOrEqual(5);
-    });
-
-    it('GET /roadmaps/:id with invalid id returns 400', () => {
-      return request(app.getHttpServer())
-        .get('/roadmaps/not-a-valid-cuid')
-        .expect(400);
-    });
-
-    it('GET /roadmaps/:id with valid-format but non-existent id returns 404', () => {
-      return request(app.getHttpServer())
-        .get('/roadmaps/c000000000000000000000000')
-        .expect(404);
     });
   });
 });

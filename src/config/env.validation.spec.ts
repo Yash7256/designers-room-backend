@@ -1,17 +1,49 @@
 import { describe, expect, it } from 'vitest';
-import { envValidationSchema } from './env.validation.js';
+import {
+  PRODUCTION_CORS_ORIGIN,
+  PRODUCTION_GOOGLE_CALLBACK_URL,
+  envValidationSchema,
+} from './env.validation.js';
 
 const base = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/designers_room?schema=public',
-  JWT_SECRET: 'j'.repeat(40),
-  OAUTH_STATE_SECRET: 'o'.repeat(40),
-  REFRESH_TOKEN_SECRET: 'r'.repeat(40),
-  CRON_SECRET: 'c'.repeat(40),
+  JWT_SECRET: 'a1b2c3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff0',
+  OAUTH_STATE_SECRET: 'f0e1d2c3b4a5968778695a4b3c2d1e0f0123456789abcdef0123456789abcdef',
+  REFRESH_TOKEN_SECRET: '0f1e2d3c4b5a69788796a5b4c3d2e1f0fedcba9876543210fedcba9876543210',
+  CRON_SECRET: 'cafe1234beef5678cafe1234beef5678cafe1234beef5678cafe1234beef5678',
   GOOGLE_CLIENT_ID: 'client-id',
   GOOGLE_CLIENT_SECRET: 'client-secret',
   GOOGLE_CALLBACK_URL: 'https://api.example.com/auth/google/callback',
   ADMIN_EMAIL: 'admin@example.com',
+  UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
+  UPSTASH_REDIS_REST_TOKEN: 'upstash-token',
 };
+
+const productionBase = {
+  ...base,
+  DIRECT_DATABASE_URL: 'postgresql://user:pass@direct.example.com:5432/designers_room?schema=public',
+  NODE_ENV: 'production',
+  CORS_ORIGINS: PRODUCTION_CORS_ORIGIN,
+  WEB_APP_URL: PRODUCTION_CORS_ORIGIN,
+  GOOGLE_CALLBACK_URL: PRODUCTION_GOOGLE_CALLBACK_URL,
+};
+
+const productionRequiredKeys = [
+  'DATABASE_URL',
+  'DIRECT_DATABASE_URL',
+  'JWT_SECRET',
+  'OAUTH_STATE_SECRET',
+  'REFRESH_TOKEN_SECRET',
+  'CRON_SECRET',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GOOGLE_CALLBACK_URL',
+  'ADMIN_EMAIL',
+  'CORS_ORIGINS',
+  'WEB_APP_URL',
+  'UPSTASH_REDIS_REST_URL',
+  'UPSTASH_REDIS_REST_TOKEN',
+] as const;
 
 describe('envValidationSchema', () => {
   it('defaults DB_POOL_MAX to 3', () => {
@@ -21,10 +53,34 @@ describe('envValidationSchema', () => {
     expect(value.DB_POOL_MAX).toBe(3);
   });
 
+  it('defaults app-level compression to false so Vercel edge handles it', () => {
+    const { value, error } = envValidationSchema.validate(base);
+
+    expect(error).toBeUndefined();
+    expect(value.ENABLE_APP_COMPRESSION).toBe(false);
+  });
+
+  it('rejects a direct database URL identical to the pooled URL in production', () => {
+    const { error } = envValidationSchema.validate({
+      ...productionBase,
+      DIRECT_DATABASE_URL: productionBase.DATABASE_URL,
+    });
+
+    expect(error).toBeDefined();
+    expect(error?.message).toContain('DIRECT_DATABASE_URL');
+  });
+
   it('rejects DB_POOL_MAX above 20', () => {
     const { error } = envValidationSchema.validate({ ...base, DB_POOL_MAX: 21 });
 
     expect(error).toBeDefined();
+  });
+
+  it('defaults WEB_APP_URL to localhost outside production', () => {
+    const { value, error } = envValidationSchema.validate(base);
+
+    expect(error).toBeUndefined();
+    expect(value.WEB_APP_URL).toBe('http://localhost:3000');
   });
 
   it('defaults AUTHZ_CACHE_TTL_SECONDS to 30', () => {
@@ -43,61 +99,175 @@ describe('envValidationSchema', () => {
     expect(error).toBeDefined();
   });
 
-  it('defaults COOKIE_SAMESITE to none in production', () => {
-    const { value, error } = envValidationSchema.validate({ ...base, NODE_ENV: 'production' });
+  it.each(['JWT_SECRET', 'OAUTH_STATE_SECRET', 'REFRESH_TOKEN_SECRET', 'CRON_SECRET'])(
+    'requires %s to be at least 32 characters',
+    (key) => {
+      const { error } = envValidationSchema.validate({ ...base, [key]: 'too-short' });
 
-    expect(error).toBeUndefined();
-    expect(value.COOKIE_SAMESITE).toBe('none');
+      expect(error).toBeDefined();
+      expect(error?.message).toContain(key);
+    },
+  );
+
+  it('requires OAUTH_STATE_SECRET even when REFRESH_TOKEN_SECRET is present', () => {
+    const withoutOAuthStateSecret = Object.fromEntries(
+      Object.entries(base).filter(([key]) => key !== 'OAUTH_STATE_SECRET'),
+    );
+    const { error } = envValidationSchema.validate(withoutOAuthStateSecret);
+
+    expect(error).toBeDefined();
+    expect(error?.message).toContain('OAUTH_STATE_SECRET');
   });
 
-  it('defaults COOKIE_SAMESITE to strict outside production', () => {
-    const { value, error } = envValidationSchema.validate({ ...base, NODE_ENV: 'development' });
+  it.each([
+    { values: { JWT_SECRET: base.OAUTH_STATE_SECRET }, expected: 'JWT_SECRET and OAUTH_STATE_SECRET' },
+    { values: { JWT_SECRET: base.REFRESH_TOKEN_SECRET }, expected: 'JWT_SECRET and REFRESH_TOKEN_SECRET' },
+    { values: { JWT_SECRET: base.CRON_SECRET }, expected: 'JWT_SECRET and CRON_SECRET' },
+    { values: { OAUTH_STATE_SECRET: base.REFRESH_TOKEN_SECRET }, expected: 'OAUTH_STATE_SECRET and REFRESH_TOKEN_SECRET' },
+    { values: { OAUTH_STATE_SECRET: base.CRON_SECRET }, expected: 'OAUTH_STATE_SECRET and CRON_SECRET' },
+    { values: { REFRESH_TOKEN_SECRET: base.CRON_SECRET }, expected: 'REFRESH_TOKEN_SECRET and CRON_SECRET' },
+  ])('rejects reused signing secrets', ({ values, expected }) => {
+    const { error } = envValidationSchema.validate({ ...base, ...values });
 
-    expect(error).toBeUndefined();
-    expect(value.COOKIE_SAMESITE).toBe('strict');
+    expect(error).toBeDefined();
+    expect(error?.message).toContain(expected);
+    expect(error?.message).toContain('must be different values');
   });
 
-  it('accepts an explicit COOKIE_SAMESITE', () => {
-    const { value, error } = envValidationSchema.validate({ ...base, NODE_ENV: 'production', COOKIE_SAMESITE: 'lax' });
+  it('accepts a complete production configuration', () => {
+    const { error } = envValidationSchema.validate(productionBase);
 
     expect(error).toBeUndefined();
-    expect(value.COOKIE_SAMESITE).toBe('lax');
   });
 
-  it('rejects an unknown COOKIE_SAMESITE', () => {
-    const { error } = envValidationSchema.validate({ ...base, NODE_ENV: 'production', COOKIE_SAMESITE: 'bogus' });
+  it.each(productionRequiredKeys)('requires %s in production', (key) => {
+    const values = Object.fromEntries(
+      Object.entries(productionBase).filter(([candidate]) => candidate !== key),
+    );
+    const { error } = envValidationSchema.validate(values);
+
+    expect(error, `${key} should be required in production`).toBeDefined();
+    expect(error?.message).toContain(key);
+  });
+
+  it.each([
+    { JWT_SECRET: 'changeme-'.repeat(5) },
+    { OAUTH_STATE_SECRET: 'placeholder-'.repeat(4) },
+    { REFRESH_TOKEN_SECRET: 'your-secret-here-'.repeat(3) },
+    { CRON_SECRET: 'x'.repeat(40) },
+  ])('rejects placeholder production secrets: %j', (patch) => {
+    const { error } = envValidationSchema.validate({ ...productionBase, ...patch });
+
+    expect(error).toBeDefined();
+    expect(error?.message).toContain('placeholder or default value');
+  });
+
+  it.each(['SEED_USER_PASSWORD', 'DEFAULT_PASSWORD', 'ADMIN_PASSWORD'])(
+    'rejects legacy password variable %s in production',
+    (key) => {
+      const { error } = envValidationSchema.validate({ ...productionBase, [key]: 'not-a-real-secret' });
+
+      expect(error).toBeDefined();
+    },
+  );
+
+  it('locks production CORS to the canonical origin', () => {
+    const { value, error } = envValidationSchema.validate(productionBase);
+
+    expect(error).toBeUndefined();
+    expect(value.CORS_ORIGINS).toBe(PRODUCTION_CORS_ORIGIN);
+  });
+
+  it('rejects non-canonical production CORS origins', () => {
+    for (const corsOrigins of [
+      '*',
+      'http://localhost:5173',
+      `https://designersroom.anviklabs.site,http://localhost:5173`,
+    ]) {
+      const { error } = envValidationSchema.validate({
+        ...productionBase,
+        CORS_ORIGINS: corsOrigins,
+      });
+
+      expect(error).toBeDefined();
+    }
+  });
+
+  it('requires the canonical WEB_APP_URL in production', () => {
+    for (const webAppUrl of [
+      'http://localhost:5173',
+      'https://www.designersroom.anviklabs.site',
+      'https://designersroom.vercel.app',
+    ]) {
+      const { error } = envValidationSchema.validate({
+        ...productionBase,
+        WEB_APP_URL: webAppUrl,
+      });
+
+      expect(error).toBeDefined();
+    }
+  });
+
+  it('requires the exact Google callback URL in production', () => {
+    const { value, error } = envValidationSchema.validate(productionBase);
+
+    expect(error).toBeUndefined();
+    expect(value.GOOGLE_CALLBACK_URL).toBe(PRODUCTION_GOOGLE_CALLBACK_URL);
+  });
+
+  it('rejects non-canonical Google callback URLs in production', () => {
+    for (const googleCallbackUrl of [
+      'https://api.anviklabs.site/auth/google/callback/',
+      'https://api.anviklabs.site/auth/google',
+      'https://designersroom.anviklabs.site/auth/google/callback',
+      'http://api.anviklabs.site/auth/google/callback',
+      'https://api.example.com/auth/google/callback',
+    ]) {
+      const { error } = envValidationSchema.validate({
+        ...productionBase,
+        GOOGLE_CALLBACK_URL: googleCallbackUrl,
+      });
+
+      expect(error, `${googleCallbackUrl} should be rejected`).toBeDefined();
+    }
+  });
+
+  it('allows a local Google callback URL outside production', () => {
+    const { error } = envValidationSchema.validate(base);
+
+    expect(error).toBeUndefined();
+  });
+
+  it('requires shared rate-limit storage in production', () => {
+    const withoutUpstash = Object.fromEntries(
+      Object.entries(productionBase).filter(([key]) => !key.startsWith('UPSTASH_')),
+    );
+    const { error } = envValidationSchema.validate(withoutUpstash);
 
     expect(error).toBeDefined();
   });
 
-  it('accepts Resend configuration when present', () => {
+  it('rejects empty production Upstash credentials', () => {
+    for (const patch of [
+      { UPSTASH_REDIS_REST_URL: '' },
+      { UPSTASH_REDIS_REST_TOKEN: '' },
+    ]) {
+      const { error } = envValidationSchema.validate({
+        ...productionBase,
+        ...patch,
+      });
+
+      expect(error).toBeDefined();
+    }
+  });
+
+  it('allows local rate limiting without Upstash credentials', () => {
     const { error } = envValidationSchema.validate({
       ...base,
-      RESEND_API_KEY: 're_test_key',
-      RESEND_FROM_EMAIL: 'Designers Room <hello@example.com>',
-      RESEND_REPLY_TO: 'reply@example.com',
+      UPSTASH_REDIS_REST_URL: '',
+      UPSTASH_REDIS_REST_TOKEN: '',
     });
 
     expect(error).toBeUndefined();
-  });
-
-  it('accepts empty Resend values from .env.example', () => {
-    const { error } = envValidationSchema.validate({
-      ...base,
-      RESEND_API_KEY: '',
-      RESEND_FROM_EMAIL: '',
-      RESEND_REPLY_TO: '',
-    });
-
-    expect(error).toBeUndefined();
-  });
-
-  it('requires the Resend API key and sender together', () => {
-    const { error } = envValidationSchema.validate({
-      ...base,
-      RESEND_API_KEY: 're_test_key',
-    });
-
-    expect(error).toBeDefined();
   });
 });

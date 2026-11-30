@@ -1,5 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { AuthzCacheService } from './authz-cache.service.js';
 import {
@@ -8,53 +8,85 @@ import {
   TokenService,
   refreshCookieName,
   refreshCookieOptions,
-  refreshCookieSameSite,
+  sha256,
 } from './token.service.js';
 
 describe('refresh cookie', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('uses the __Host- prefixed name in production only', () => {
     expect(refreshCookieName(true)).toBe(REFRESH_COOKIE);
     expect(refreshCookieName(false)).toBe(DEVELOPMENT_REFRESH_COOKIE);
   });
 
-  it('defaults to SameSite=None in production so cross-site SPAs keep the session', () => {
+  it('uses a secure, HttpOnly, SameSite=Lax, host-only production cookie', () => {
     const options = refreshCookieOptions(true);
 
-    expect(options.sameSite).toBe('none');
     expect(options.secure).toBe(true);
     expect(options.httpOnly).toBe(true);
+    expect(options.sameSite).toBe('lax');
     expect(options.path).toBe('/');
+    expect(options).not.toHaveProperty('domain');
   });
 
-  it('defaults to SameSite=Strict in development', () => {
+  it('uses SameSite=Lax in development without Secure over plain HTTP', () => {
     const options = refreshCookieOptions(false);
 
-    expect(options.sameSite).toBe('strict');
+    expect(options.sameSite).toBe('lax');
     expect(options.secure).toBe(false);
   });
+});
 
-  it('honours an explicit COOKIE_SAMESITE', () => {
-    vi.stubEnv('COOKIE_SAMESITE', 'lax');
+describe('TokenService refresh-token hashing', () => {
+  const userId = 'cuser000000000000000001';
 
-    expect(refreshCookieSameSite(true)).toBe('lax');
-    expect(refreshCookieOptions(true).sameSite).toBe('lax');
+  it('persists only the SHA-256 digest when issuing a token', async () => {
+    const create = vi.fn().mockImplementation(async ({ data }) => data);
+    const service = new TokenService(
+      { client: { refreshToken: { create } } } as unknown as PrismaService,
+      { get: vi.fn() } as unknown as ConfigService,
+      { invalidate: vi.fn() } as unknown as AuthzCacheService,
+    );
+
+    const { raw, record } = await service.issueRefreshToken(userId);
+
+    expect(raw).not.toBe(record.tokenHash);
+    expect(record.tokenHash).toBe(sha256(raw));
+    expect(create.mock.calls[0][0].data).toMatchObject({ tokenHash: sha256(raw) });
+    expect(JSON.stringify(create.mock.calls[0][0].data)).not.toContain(raw);
   });
 
-  it('ignores an invalid COOKIE_SAMESITE', () => {
-    vi.stubEnv('COOKIE_SAMESITE', 'bogus');
+  it('looks up rotations by digest and stores the replacement as a digest', async () => {
+    const findUnique = vi.fn().mockResolvedValue({
+      id: 'current-token',
+      userId,
+      familyId: 'family',
+      familyCreatedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      absoluteExpiry: new Date(Date.now() + 60_000),
+      usedAt: null,
+      revokedAt: null,
+    });
+    const consume = vi.fn().mockResolvedValue({ count: 1 });
+    const create = vi.fn().mockImplementation(async ({ data }) => data);
+    const tx = { refreshToken: { findUnique, updateMany: consume, create } };
+    const service = new TokenService(
+      {
+        client: {
+          $transaction: vi.fn().mockImplementation(
+            async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx),
+          ),
+          user: { update: vi.fn() },
+        },
+      } as unknown as PrismaService,
+      { get: vi.fn().mockReturnValue(10) } as unknown as ConfigService,
+      { invalidate: vi.fn() } as unknown as AuthzCacheService,
+    );
 
-    expect(refreshCookieSameSite(true)).toBe('none');
-    expect(refreshCookieSameSite(false)).toBe('strict');
-  });
+    const result = await service.rotate('raw-token');
 
-  it('always marks the cookie secure when SameSite=None', () => {
-    vi.stubEnv('COOKIE_SAMESITE', 'none');
-
-    expect(refreshCookieOptions(false).secure).toBe(true);
+    expect(result.reuse).toBe(false);
+    expect(findUnique).toHaveBeenCalledWith({ where: { tokenHash: sha256('raw-token') } });
+    expect(create.mock.calls[0][0].data.tokenHash).toBe(sha256(result.raw!));
+    expect(create.mock.calls[0][0].data.tokenHash).not.toBe(result.raw);
   });
 });
 
@@ -198,5 +230,37 @@ describe('TokenService refresh rotation', () => {
     expect(consume).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(userUpdate).not.toHaveBeenCalled();
+  });
+
+  it('revokes the whole family when a replay arrives after the grace window', async () => {
+    const { consume, create, findUnique, service, userUpdate } = createRotationService(10);
+    findUnique.mockResolvedValue({
+      id: 'replayed-token',
+      usedAt: new Date(Date.now() - 11_000),
+      revokedAt: null,
+      familyId: 'family',
+      userId,
+    });
+
+    await expect(service.rotate('raw-token')).rejects.toThrow(
+      'Refresh token reuse detected',
+    );
+
+    const familyUpdates = consume.mock.calls.filter(
+      ([args]) => args.where.familyId === 'family',
+    );
+    expect(familyUpdates).toHaveLength(2);
+    expect(familyUpdates[0]![0].where).toEqual({ familyId: 'family', usedAt: null });
+    expect(familyUpdates[0]![0].data).toMatchObject({
+      usedAt: expect.any(Date),
+      revokedAt: expect.any(Date),
+    });
+    expect(familyUpdates[1]![0].where).toEqual({ familyId: 'family', revokedAt: null });
+    expect(familyUpdates[1]![0].data).toMatchObject({ revokedAt: expect.any(Date) });
+    expect(create).not.toHaveBeenCalled();
+    expect(userUpdate).toHaveBeenCalledWith({
+      where: { id: userId },
+      data: { sessionsRevokedAt: expect.any(Date) },
+    });
   });
 });

@@ -9,35 +9,45 @@ const DAY = 86_400_000;
 export const REFRESH_COOKIE = '__Host-refresh';
 export const DEVELOPMENT_REFRESH_COOKIE = 'refresh';
 
-export type RefreshCookieSameSite = 'strict' | 'lax' | 'none';
-
 export function refreshCookieName(isProd: boolean): string {
   return isProd ? REFRESH_COOKIE : DEVELOPMENT_REFRESH_COOKIE;
 }
 
-// The SPA and the API usually live on different sites (e.g. *.vercel.app hosts
-// are separate sites because vercel.app is a public suffix), so the browser
-// treats the frontend's API calls as cross-site and drops SameSite=Strict
-// cookies. In production the refresh cookie therefore has to be
-// SameSite=None; Secure. COOKIE_SAMESITE overrides it when the API is served
-// from the same site as the SPA.
-export function refreshCookieSameSite(isProd: boolean): RefreshCookieSameSite {
-  const configured = process.env['COOKIE_SAMESITE'];
-  if (configured === 'strict' || configured === 'lax' || configured === 'none') return configured;
-  return isProd ? 'none' : 'strict';
+// A deliberately non-sensitive, JavaScript-readable hint. The SPA checks this
+// before calling POST /auth/refresh, so anonymous visitors do not trigger a
+// cold start and a guaranteed 401. It contains no token and grants no access.
+// Unlike the refresh cookie it is shared across the anviklabs.site subdomains,
+// because document.cookie on the web origin cannot read a host-only API cookie.
+export const LOGGED_IN_COOKIE = 'logged_in';
+
+export function loggedInCookieOptions(isProd: boolean) {
+  return {
+    httpOnly: false as const,
+    secure: isProd,
+    sameSite: 'lax' as const,
+    path: '/',
+    domain: isProd ? process.env['COOKIE_DOMAIN'] ?? '.anviklabs.site' : undefined,
+    maxAge: 30 * DAY,
+  };
 }
 
+// The SPA and API are same-site subdomains under anviklabs.site, so SameSite=Lax
+// is sufficient. The production cookie uses the __Host- prefix, which browsers
+// require to be Secure, Path=/ and host-only (no Domain). Never use
+// SameSite=None for application sessions.
 export function refreshCookieOptions(isProd: boolean) {
-  const sameSite = refreshCookieSameSite(isProd);
   return {
     httpOnly: true as const,
-    secure: isProd || sameSite === 'none',
-    sameSite,
+    secure: isProd,
+    sameSite: 'lax' as const,
     path: '/',
     maxAge: 30 * DAY,
   };
 }
 
+// Refresh tokens carry 384 bits of entropy, so SHA-256 is sufficient for
+// at-rest storage. The plaintext is returned once to the caller; the database
+// stores only the digest and uses it as the lookup key.
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
