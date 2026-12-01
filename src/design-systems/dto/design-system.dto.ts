@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose } from 'class-transformer';
-import type { DesignSystemConfigV1 } from '../../color-engine/types.js';
+import type { ApiVisibility, DesignSystemConfigV1 } from '../../color-engine/types.js';
 
 export interface DesignSystemRecord {
   id: string;
@@ -28,9 +28,9 @@ export class DesignSystemDto {
   @Expose()
   config!: DesignSystemConfigV1;
 
-  @ApiProperty({ enum: ['PRIVATE', 'PUBLIC'] })
+  @ApiProperty({ enum: ['private', 'public', 'unlisted'] })
   @Expose()
-  visibility!: string;
+  visibility!: ApiVisibility;
 
   @ApiProperty()
   @Expose()
@@ -57,7 +57,7 @@ export class DesignSystemDto {
     dto.id = record.id;
     dto.name = record.name;
     dto.config = record.config as DesignSystemConfigV1;
-    dto.visibility = record.visibility;
+    dto.visibility = record.visibility.toLowerCase() as ApiVisibility;
     dto.slug = record.slug;
     dto.forkedFromId = record.forkedFromId;
     dto.latestVersionNo = latestVersionNo;
@@ -72,9 +72,17 @@ export class DesignSystemListDto {
   @Expose()
   items!: DesignSystemDto[];
 
-  static from(records: Array<{ record: DesignSystemRecord; latestVersionNo: number }>): DesignSystemListDto {
+  @ApiProperty({ nullable: true })
+  @Expose()
+  nextCursor!: string | null;
+
+  static from(
+    records: Array<{ record: DesignSystemRecord; latestVersionNo: number }>,
+    nextCursor: string | null,
+  ): DesignSystemListDto {
     const dto = new DesignSystemListDto();
     dto.items = records.map(({ record, latestVersionNo }) => DesignSystemDto.from(record, latestVersionNo));
+    dto.nextCursor = nextCursor;
     return dto;
   }
 }

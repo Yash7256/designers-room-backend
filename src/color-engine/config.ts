@@ -1,9 +1,10 @@
 import {
   COLOR_ROLES,
+  CONFIG_LOCK_ROLES,
   HARMONY_MODES,
   NEUTRAL_TINTS,
   SHADE_STEPS,
-  type ColorRole,
+  type ConfigLockRole,
   type DesignSystemConfigV1,
   type HarmonyMode,
   type NeutralTint,
@@ -16,7 +17,7 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const HEX_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const OVERRIDE_KEY_PATTERN = new RegExp(
-  `^(${COLOR_ROLES.join('|')})\\.(base|${SHADE_STEPS.join('|')})$`,
+  `^(?:(${COLOR_ROLES.join('|')})\\.(base|${SHADE_STEPS.join('|')})|semantic\\.(?:${['success', 'warning', 'error', 'info'].join('|')})\\.base)$`,
 );
 
 export type ConfigValidationResult =
@@ -132,7 +133,7 @@ export function validateConfig(value: unknown): ConfigValidationResult {
   } else {
     if (new Set(locks).size !== locks.length) errors.push('locks must not contain duplicates');
     for (const lock of locks) {
-      if (typeof lock !== 'string' || !COLOR_ROLES.includes(lock as ColorRole)) {
+      if (typeof lock !== 'string' || !CONFIG_LOCK_ROLES.includes(lock as (typeof CONFIG_LOCK_ROLES)[number])) {
         errors.push(`unknown locked role: ${String(lock)}`);
       }
     }
@@ -185,7 +186,7 @@ export function validateConfig(value: unknown): ConfigValidationResult {
       overrides: Object.fromEntries(
         Object.entries(overrides as Record<string, string>).map(([key, hex]) => [key, normalizeHex(hex)]),
       ),
-      locks: [...(locks as ColorRole[])],
+      locks: [...(locks as ConfigLockRole[])],
       themeModes: { light: modes['light']!, dark: modes['dark']! },
       neutralTint: value['neutralTint'] as NeutralTint,
       ...(clonedExtensions ? { extensions: clonedExtensions } : {}),

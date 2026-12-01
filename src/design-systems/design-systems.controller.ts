@@ -37,7 +37,7 @@ export class DesignSystemsController {
 
   @Get()
   list(@Req() request: AuthedRequest, @Query() query: ListDesignSystemsQueryDto) {
-    return this.service.list(request.user.userId, query.limit ?? 50);
+    return this.service.list(request.user.userId, query.limit ?? 50, query.cursor);
   }
 
   @Get(':id')

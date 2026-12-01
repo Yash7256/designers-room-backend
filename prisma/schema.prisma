@@ -15,6 +15,7 @@ enum Role {
 enum DesignSystemVisibility {
   PRIVATE
   PUBLIC
+  UNLISTED
 }
 
 model User {

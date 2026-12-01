@@ -50,6 +50,18 @@ describe('validateConfig', () => {
     if (!unsupported.valid) expect(unsupported.errors).toContain('unknown config field: engineVersion');
   });
 
+  it('accepts frontend semantic overrides and locks while retaining legacy keys', () => {
+    const result = validateConfig({
+      ...validConfig(),
+      overrides: {
+        'semantic.success.base': '#16a34a',
+        'error.base': '#dc2626',
+      },
+      locks: ['semantic', 'semantic.success', 'success'],
+    });
+    expect(result.valid).toBe(true);
+  });
+
   it('rejects unsupported schema versions', () => {
     const result = validateConfig({ ...validConfig(), schemaVersion: 2 });
     expect(result.valid).toBe(false);

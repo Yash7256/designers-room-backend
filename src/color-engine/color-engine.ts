@@ -91,7 +91,10 @@ function deriveRoleBases(config: DesignSystemConfigV1): Record<ColorRole, string
 export function applyOverrides(palette: Palette, overrides: Record<string, string>): Palette {
   const roles = { ...palette.roles };
   for (const [key, value] of Object.entries(overrides)) {
-    const [role, level] = key.split('.');
+    const [rawRole, rawLevel, extra] = key.split('.');
+    const semanticRole = rawRole === 'semantic' ? rawLevel : undefined;
+    const role = semanticRole ?? rawRole;
+    const level = semanticRole ? (extra === 'base' ? 'base' : undefined) : rawLevel;
     if (!COLOR_ROLES.includes(role as ColorRole) || !level) continue;
     const target = { ...roles[role as ColorRole] };
     (target as Record<string, string>)[level] = normalizeHex(value);

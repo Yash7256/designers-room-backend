@@ -63,11 +63,13 @@ export class DesignSystemsRepository {
   async listByUser(
     userId: string,
     limit: number,
+    cursor?: string,
   ): Promise<Array<{ record: DesignSystemRecord; latestVersionNo: number }>> {
     const rows = (await this.prisma.client.designSystem.findMany({
       where: { userId },
       orderBy: { updatedAt: 'desc' },
       take: limit,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: { versions: { take: 1, orderBy: { versionNo: 'desc' }, select: { versionNo: true } } },
     })) as DesignSystemRow[];
 
@@ -92,7 +94,7 @@ export class DesignSystemsRepository {
 
   async findPublicBySlug(slug: string): Promise<DesignSystemRecord | null> {
     const row = await this.prisma.client.designSystem.findFirst({
-      where: { slug, visibility: 'PUBLIC' },
+      where: { slug, visibility: { in: ['PUBLIC', 'UNLISTED'] } },
     });
     return row ? toRecord(row as DesignSystemRow) : null;
   }

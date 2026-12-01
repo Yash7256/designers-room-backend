@@ -172,7 +172,7 @@ describe('AppController (e2e)', () => {
       slug = res.body.slug as string;
       expect(id).toBeTruthy();
       expect(slug).toBeTruthy();
-      expect(res.body.visibility).toBe('PRIVATE');
+      expect(res.body.visibility).toBe('private');
       expect(res.body.latestVersionNo).toBe(1);
       expect(res.headers['cache-control']).toContain('no-store');
     });
@@ -183,6 +183,7 @@ describe('AppController (e2e)', () => {
         .set('Authorization', `Bearer ${accessToken}`)
         .expect(200);
       expect(list.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+      expect(list.body).toHaveProperty('nextCursor');
 
       await request(app.getHttpServer())
         .get(`/design-systems/${id}`)
@@ -224,7 +225,7 @@ describe('AppController (e2e)', () => {
       await request(app.getHttpServer())
         .patch(`/design-systems/${id}`)
         .set('Authorization', `Bearer ${accessToken}`)
-        .send({ visibility: 'PUBLIC' })
+        .send({ visibility: 'public' })
         .expect(200);
 
       const res = await request(app.getHttpServer()).get(`/s/${slug}`).expect(200);
@@ -242,20 +243,21 @@ describe('AppController (e2e)', () => {
         .expect(201);
 
       expect(res.body.forkedFromId).toBe(id);
-      expect(res.body.visibility).toBe('PRIVATE');
+      expect(res.body.visibility).toBe('private');
       expect(res.body.slug).not.toBe(slug);
     });
 
     it('generates a server-side export', async () => {
       const res = await request(app.getHttpServer())
-        .get(`/design-systems/${id}/export?format=css-variables`)
+        .get(`/design-systems/${id}/export?format=css`)
         .set('Authorization', `Bearer ${accessToken}`)
         .expect(200)
-        .expect('Content-Type', /text\/css/);
+        .expect('Content-Type', /application\/json/);
 
-      expect(res.headers['content-disposition']).toContain('attachment;');
-      expect(res.text).toContain(':root {');
-      expect(res.text).toContain('--color-primary-600:');
+      expect(res.body.format).toBe('css');
+      expect(res.body.filename).toContain('.css');
+      expect(res.body.content).toContain(':root {');
+      expect(res.body.content).toContain('--color-primary-600:');
     });
   });
 });

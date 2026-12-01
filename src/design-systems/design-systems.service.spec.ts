@@ -117,6 +117,16 @@ describe('DesignSystemsService', () => {
     expect(forked.name).toBe('My copy');
   });
 
+  it('allows a recipient to fork an unlisted system', async () => {
+    repository.findById.mockResolvedValueOnce(record({ visibility: 'UNLISTED', userId: 'other-user' }));
+    const forked = await service.fork('system-1', 'user-1', {}, context);
+
+    expect(repository.create).toHaveBeenCalledWith(
+      expect.objectContaining({ visibility: 'PRIVATE', forkedFromId: 'system-1' }),
+    );
+    expect(forked.name).toBe('Test system (fork)');
+  });
+
   it('returns 404 when the user does not own the requested system', async () => {
     repository.findOwned.mockResolvedValueOnce(null);
     await expect(service.getOwned('system-1', 'user-1')).rejects.toBeInstanceOf(NotFoundException);

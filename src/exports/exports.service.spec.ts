@@ -58,11 +58,12 @@ describe('ExportsService', () => {
   });
 
   it('generates the requested export and records it', async () => {
-    const result = await service.export('system-1', 'user-1', 'css-variables', request);
+    const result = await service.export('system-1', 'user-1', 'css', request);
 
     expect(result.body).toContain(':root {');
     expect(result.filename).toBe('My-System.css');
-    expect(repository.recordExport).toHaveBeenCalledWith('user-1', 'system-1', 'css-variables');
+    expect(result.format).toBe('css');
+    expect(repository.recordExport).toHaveBeenCalledWith('user-1', 'system-1', 'css');
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'DESIGN_SYSTEM_EXPORTED' }),
     );

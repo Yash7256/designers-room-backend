@@ -1,7 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { DesignSystemConfigV1 } from '../../color-engine/types.js';
-import { DESIGN_SYSTEM_VISIBILITIES, type DesignSystemVisibility } from '../../color-engine/types.js';
+import { API_VISIBILITIES, DESIGN_SYSTEM_VISIBILITIES, type DesignSystemVisibility } from '../../color-engine/types.js';
 import { IsDesignSystemConfig } from './design-system-config.validator.js';
 
 export class UpdateDesignSystemDto {
@@ -17,8 +18,9 @@ export class UpdateDesignSystemDto {
   @IsDesignSystemConfig()
   config?: DesignSystemConfigV1;
 
-  @ApiPropertyOptional({ enum: DESIGN_SYSTEM_VISIBILITIES })
+  @ApiPropertyOptional({ enum: API_VISIBILITIES })
   @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.toUpperCase() : value))
   @IsIn(DESIGN_SYSTEM_VISIBILITIES)
   visibility?: DesignSystemVisibility;
 

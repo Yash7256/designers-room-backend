@@ -68,8 +68,11 @@ export class DesignSystemsService {
     return record;
   }
 
-  async list(userId: string, limit: number): Promise<ListDto> {
-    return ListDto.from(await this.repository.listByUser(userId, limit));
+  async list(userId: string, limit: number, cursor?: string): Promise<ListDto> {
+    const records = await this.repository.listByUser(userId, limit + 1, cursor);
+    const page = records.slice(0, limit);
+    const nextCursor = records.length > limit ? page.at(-1)?.record.id ?? null : null;
+    return ListDto.from(page, nextCursor);
   }
 
   async getOwned(id: string, userId: string): Promise<DesignSystemRecord> {
@@ -132,7 +135,8 @@ export class DesignSystemsService {
   ): Promise<DesignSystemRecord> {
     const source = await this.repository.findById(id);
     const canFork =
-      source !== null && (source.visibility === 'PUBLIC' || source.userId === userId);
+      source !== null &&
+      (source.visibility === 'PUBLIC' || source.visibility === 'UNLISTED' || source.userId === userId);
     if (!source || !canFork) throw new NotFoundException('Design system not found');
 
     const config = parseConfig(source.config) as DesignSystemConfigV1;

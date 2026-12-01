@@ -4,13 +4,42 @@ import { AuditService } from '../auth/audit.service.js';
 import { generatePalette } from '../color-engine/color-engine.js';
 import { parseConfig } from '../color-engine/config.js';
 import { exportDesignSystem, exportFilename } from '../color-engine/exporters.js';
-import type { ExportFormat, ExportResult } from '../color-engine/types.js';
+import type { CanonicalExportFormat, ExportFormat, ExportRequestFormat, ExportResult } from '../color-engine/types.js';
 import { requestContext } from '../common/http/request-context.js';
 import type { Request } from 'express';
 import { DesignSystemsRepository } from '../design-systems/design-systems.repository.js';
 
 export interface ExportResponse extends ExportResult {
   filename: string;
+  format: CanonicalExportFormat;
+}
+
+function internalFormat(format: ExportRequestFormat): ExportFormat {
+  switch (format) {
+    case 'css':
+      return 'css-variables';
+    case 'tailwind':
+      return 'tailwind-v4';
+    case 'json':
+    case 'dtcg':
+      return 'design-tokens';
+    default:
+      return format;
+  }
+}
+
+function canonicalFormat(format: ExportFormat): CanonicalExportFormat {
+  switch (format) {
+    case 'css-variables':
+      return 'css';
+    case 'tailwind-v3':
+    case 'tailwind-v4':
+      return 'tailwind-v4';
+    case 'design-tokens':
+      return 'dtcg';
+    default:
+      return format;
+  }
 }
 
 function startOfUtcDay(now = new Date()): Date {
@@ -28,7 +57,7 @@ export class ExportsService {
   async export(
     id: string,
     userId: string,
-    format: ExportFormat,
+    format: ExportRequestFormat,
     request: Request,
   ): Promise<ExportResponse> {
     const record = await this.repository.findOwned(id, userId);
@@ -44,8 +73,10 @@ export class ExportsService {
     }
 
     const config = parseConfig(record.config);
-    const result = exportDesignSystem(config, generatePalette(config), format);
-    await this.repository.recordExport(userId, id, format);
+    const resolvedFormat = internalFormat(format);
+    const result = exportDesignSystem(config, generatePalette(config), resolvedFormat);
+    const responseFormat = canonicalFormat(resolvedFormat);
+    await this.repository.recordExport(userId, id, responseFormat);
 
     const context = requestContext(request);
     this.audit.log({
@@ -53,9 +84,9 @@ export class ExportsService {
       userId,
       ip: context.ip,
       userAgent: context.userAgent,
-      metadata: { id, format },
+      metadata: { id, format: responseFormat },
     });
 
-    return { ...result, filename: exportFilename(record.name, format) };
+    return { ...result, filename: exportFilename(record.name, resolvedFormat), format: responseFormat };
   }
 }
