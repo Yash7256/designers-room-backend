@@ -131,6 +131,15 @@ Authentication is Google OAuth 2.0 only.
 | POST | `/auth/logout-all` | Bearer | Logout from all sessions |
 | GET | `/users/me` | Bearer | Get own profile |
 | PATCH | `/users/me` | Bearer | Update name |
+| GET | `/design-systems` | Bearer | List own design systems |
+| POST | `/design-systems` | Bearer | Create a design system |
+| GET | `/design-systems/:id` | Bearer | Read own design system |
+| PATCH | `/design-systems/:id` | Bearer | Update config/name/visibility (optional version snapshot) |
+| DELETE | `/design-systems/:id` | Bearer | Delete own design system |
+| POST | `/design-systems/:id/fork` | Bearer | Fork an own or public design system |
+| GET | `/design-systems/:id/export?format=…` | Bearer | Server-side export (see formats below) |
+| GET | `/presets` | – | Curated color presets (public, cacheable) |
+| GET | `/s/:slug` | – | Public design system view (cacheable) |
 | GET | `/health/live` | – | Liveness probe (no DB call, not rate-limited) |
 | GET | `/health/ready` | – | Readiness probe (DB check, 10 requests/min per IP) |
 
@@ -145,6 +154,16 @@ memory and send it as `Authorization: Bearer <token>`. Never persist it to
 to rotate the `__Host-` refresh cookie and receive a fresh in-memory access
 token.
 
+### Design system color engine
+
+`src/color-engine/` is a pure TypeScript module used by the server for
+validation, palette generation, contrast checks, and every export format. It
+uses OKLCH via `colorjs.io`, supports config schema v1, and is the single source
+of truth for client previews and server exports. Exports are available as CSS
+variables, Tailwind v4 `@theme`, Tailwind v3 config, W3C design tokens, Figma
+tokens, PNG, and PDF. Only configuration is stored in PostgreSQL; computed
+colors are derived on demand.
+
 ## Performance and caching
 
 - The API root is static HTML with no scripts or `fetch` calls, so it paints
@@ -158,7 +177,11 @@ token.
 - App-level compression is off by default; Vercel's edge compresses responses.
   Swagger and the compression module are dynamically imported only when needed.
 - Rate limits use shared Upstash counters: `/auth/*` 10/min, `/auth/refresh`
-  30/min, `/health/ready` 10/min, global 100/min.
+  30/min, `/health/ready` 10/min, design-system saves 60/min per user and IP,
+  forks 10/min, exports 20/min, global 100/min. Server-side exports are also
+  capped at `EXPORT_DAILY_QUOTA` per user per UTC day (default 50).
+- `GET /presets` and `GET /s/:slug` send short CDN cache headers; all
+  authenticated design-system responses are `no-store`.
 
 ## Scripts
 

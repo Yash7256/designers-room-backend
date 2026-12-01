@@ -2,6 +2,8 @@ import type { NextFunction, Request, Response } from 'express';
 
 export const NO_STORE = 'no-store';
 export const PRIVATE_NO_STORE = 'no-store, no-cache, must-revalidate, private';
+export const PUBLIC_SHORT_CACHE =
+  'public, max-age=0, s-maxage=60, stale-while-revalidate=300';
 
 export function defaultCacheControl(
   _req: Request,
@@ -17,7 +19,9 @@ export function isPrivatePath(path: string): boolean {
     path === '/auth' ||
     path.startsWith('/auth/') ||
     path === '/users' ||
-    path.startsWith('/users/')
+    path.startsWith('/users/') ||
+    path === '/design-systems' ||
+    path.startsWith('/design-systems/')
   );
 }
 

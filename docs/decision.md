@@ -1,13 +1,17 @@
 # Auth API — decisions
 
-This log records the decisions that define the auth-only service.
+This log records the decisions that define the hardened auth API and the
+design-system feature added on top of it.
 
 ## Scope
 
-- Keep only the static root, health probes, Google OAuth/refresh/logout,
-  cleanup, and `GET`/`PATCH /users/me`.
-- Remove product features, their routes, tests, docs, content, database models,
-  email delivery, object storage, and seed/import scripts.
+- Keep the static root, health probes, Google OAuth/refresh/logout, cleanup, and
+  `GET`/`PATCH /users/me`.
+- Add `design-systems`, `presets`, `share`, and `exports` routes for the color
+  system builder. No guidebook, challenge, grading, leaderboard, or admin
+  feature routes were restored.
+- Remove former product features, their routes, tests, docs, content, email
+  delivery, object storage, and seed/import scripts.
 - There is no password or email/password registration flow. A Google sign-in
   creates the user account.
 
@@ -30,11 +34,14 @@ This log records the decisions that define the auth-only service.
 
 ## Rate limiting
 
-- Four named policies replace the former feature-specific policies: `auth`
-  (10/min), `refresh` (30/min), `health-ready` (10/min), and `global` (100/min).
+- Auth policies are `auth` (10/min), `refresh` (30/min), `health-ready`
+  (10/min), and `global` (100/min). Design-system writes, forks, and exports
+  have dedicated 60/min, 10/min, and 20/min policies keyed by both user and IP.
 - Upstash Redis REST is called with `fetch`; no additional Redis client package
   is needed.
 - `/health/live` is intentionally unthrottled and DB-free.
+- Server exports additionally enforce a per-user UTC daily quota
+  (`EXPORT_DAILY_QUOTA`, default 50) recorded in `ExportLog`.
 
 ## Secrets and admin
 

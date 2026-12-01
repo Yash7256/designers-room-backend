@@ -60,6 +60,18 @@ describe('envValidationSchema', () => {
     expect(value.ENABLE_APP_COMPRESSION).toBe(false);
   });
 
+  it('defaults EXPORT_DAILY_QUOTA to 50', () => {
+    const { value, error } = envValidationSchema.validate(base);
+
+    expect(error).toBeUndefined();
+    expect(value.EXPORT_DAILY_QUOTA).toBe(50);
+  });
+
+  it('rejects EXPORT_DAILY_QUOTA outside 1-10000', () => {
+    expect(envValidationSchema.validate({ ...base, EXPORT_DAILY_QUOTA: 0 }).error).toBeDefined();
+    expect(envValidationSchema.validate({ ...base, EXPORT_DAILY_QUOTA: 10_001 }).error).toBeDefined();
+  });
+
   it('rejects a direct database URL identical to the pooled URL in production', () => {
     const { error } = envValidationSchema.validate({
       ...productionBase,

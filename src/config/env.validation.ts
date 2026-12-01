@@ -121,6 +121,9 @@ export const envValidationSchema = Joi.object({
   // default to keep cold starts and CPU per invocation low.
   ENABLE_APP_COMPRESSION: Joi.boolean().default(false),
   AUDIT_RETENTION_DAYS: Joi.number().integer().min(1).max(3650).default(365),
+  // Daily server-side export quota per user. Minute-level export throttling is
+  // handled by the shared 'design-system-export' throttler policy.
+  EXPORT_DAILY_QUOTA: Joi.number().integer().min(1).max(10_000).default(50),
 
   // Required by the Vercel Cron cleanup endpoint in production.
   // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise

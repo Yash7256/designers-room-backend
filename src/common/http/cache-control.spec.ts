@@ -25,18 +25,22 @@ describe('defaultCacheControl', () => {
 });
 
 describe('isPrivatePath', () => {
-  it('matches auth and user paths only', () => {
+  it('matches auth, user, and design-system paths', () => {
     expect(isPrivatePath('/auth')).toBe(true);
     expect(isPrivatePath('/auth/refresh')).toBe(true);
     expect(isPrivatePath('/users')).toBe(true);
     expect(isPrivatePath('/users/me')).toBe(true);
+    expect(isPrivatePath('/design-systems')).toBe(true);
+    expect(isPrivatePath('/design-systems/id-1/export')).toBe(true);
     expect(isPrivatePath('//users/me')).toBe(false);
     expect(isPrivatePath('/health/live')).toBe(false);
+    expect(isPrivatePath('/presets')).toBe(false);
+    expect(isPrivatePath('/s/public-slug')).toBe(false);
   });
 });
 
 describe('privateCacheControl', () => {
-  for (const path of ['/auth/refresh', '/users/me']) {
+  for (const path of ['/auth/refresh', '/users/me', '/design-systems/id-1']) {
     it(`sets private no-store headers for ${path}`, () => {
       const setHeader = vi.fn();
       const next = vi.fn() as NextFunction;

@@ -85,9 +85,10 @@ export async function createNestApp(): Promise<INestApplication> {
     }),
   );
 
-  // Body size limits — must come before other middleware
-  app.use(express.json({ limit: '10kb' }));
-  app.use(express.urlencoded({ extended: true, limit: '10kb' }));
+  // Body size limits — must come before other middleware. 32 KB leaves room
+  // for a max-size (20 KB) design system config plus request envelope.
+  app.use(express.json({ limit: '32kb' }));
+  app.use(express.urlencoded({ extended: true, limit: '32kb' }));
 
   // Security middleware
   app.use(helmet());

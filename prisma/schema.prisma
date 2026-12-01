@@ -12,6 +12,11 @@ enum Role {
   ADMIN
 }
 
+enum DesignSystemVisibility {
+  PRIVATE
+  PUBLIC
+}
+
 model User {
   id                String    @id @default(cuid())
   email             String    @unique
@@ -27,6 +32,8 @@ model User {
 
   refreshTokens RefreshToken[]
   auditLogs     AuditLog[]
+  designSystems DesignSystem[]
+  exportLogs    ExportLog[]
 }
 
 model RefreshToken {
@@ -63,4 +70,62 @@ model AuditLog {
 
   @@index([userId])
   @@index([createdAt])
+}
+
+model DesignSystem {
+  id           String                 @id @default(cuid())
+  userId       String
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  config       Json
+  visibility   DesignSystemVisibility @default(PRIVATE)
+  // Short, unguessable slug from nanoid. Public links never expose the cuid.
+  slug         String                 @unique
+  forkedFromId String?
+  forkedFrom   DesignSystem?          @relation("DesignSystemForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
+  forks        DesignSystem[]         @relation("DesignSystemForks")
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  versions   DesignSystemVersion[]
+  exportLogs ExportLog[]
+
+  @@index([userId, updatedAt])
+  @@index([visibility, slug])
+  @@index([forkedFromId])
+}
+
+model DesignSystemVersion {
+  id        String       @id @default(cuid())
+  systemId  String
+  system    DesignSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  versionNo Int
+  config    Json
+  createdAt DateTime     @default(now())
+
+  @@unique([systemId, versionNo])
+  @@index([systemId, createdAt])
+}
+
+model Preset {
+  id        String   @id @default(cuid())
+  name      String
+  config    Json
+  tags      String[]
+  createdAt DateTime @default(now())
+
+  @@index([name])
+}
+
+model ExportLog {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  systemId  String
+  system    DesignSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  format    String
+  createdAt DateTime     @default(now())
+
+  @@index([userId, createdAt])
+  @@index([systemId])
 }

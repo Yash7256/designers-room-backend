@@ -41,6 +41,8 @@ variables in the Vercel project for **Production** and **Preview**:
   fail open if Redis is unavailable.
 - `AUTHZ_CACHE_TTL_SECONDS` — defaults to `30`; `0` disables the authz cache.
 - `AUDIT_RETENTION_DAYS` — defaults to `365` days; accepts `1`–`3650`.
+- `EXPORT_DAILY_QUOTA` — defaults to `50` server-side exports per user per UTC
+  day; accepts `1`–`10000`.
 - `ENABLE_APP_COMPRESSION` — defaults to `false`; Vercel compresses at the edge.
 - `TRUST_PROXY` — no change needed on Vercel; use `2` when Cloudflare fronts it.
 
@@ -59,9 +61,12 @@ or seed password is supported: `SEED_USER_PASSWORD`, `DEFAULT_PASSWORD`, and
 `ADMIN_PASSWORD` are rejected in production.
 
 Rate limits use shared one-minute Upstash windows: `10/min` for `/auth/*`,
-`30/min` for `/auth/refresh`, `10/min` for `/health/ready`, and `100/min` for
-all other routes. `/health/live` is exempt so liveness never depends on Redis or
-PostgreSQL.
+`30/min` for `/auth/refresh`, `10/min` for `/health/ready`, `60/min` for design
+system saves, `10/min` for forks, `20/min` for exports, and `100/min` for all
+other routes. Design-system write/fork/export counters include both the user ID
+and client IP. `/health/live` is exempt so liveness never depends on Redis or
+PostgreSQL. `GET /presets` and `GET /s/:slug` are public and cacheable; all
+authenticated design-system routes are `no-store`.
 
 The API root serves a static HTML landing page with `X-Robots-Tag: noindex`.
 Swagger is only registered outside production, so `/api/docs` returns 404 in

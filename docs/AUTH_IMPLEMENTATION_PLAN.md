@@ -1,8 +1,9 @@
 # Auth API — final implementation record
 
-This repository is now an auth-only NestJS service. Google OAuth is the only
-login/signup mechanism. All former product modules, content, seed/import
-scripts, email delivery, and object storage have been removed.
+Google OAuth is the only login/signup mechanism. Former product modules,
+content, seed/import scripts, email delivery, and object storage remain removed.
+Authenticated design-system persistence and public sharing were added later as
+a separate, strictly scoped API surface.
 
 ## Kept routes
 
@@ -19,6 +20,12 @@ scripts, email delivery, and object storage have been removed.
 | GET | `/internal/cleanup` | Scheduled cleanup (bearer `CRON_SECRET`) |
 | GET | `/users/me` | Read own profile |
 | PATCH | `/users/me` | Update own display name |
+| GET/POST | `/design-systems` | List/create own design systems |
+| GET/PATCH/DELETE | `/design-systems/:id` | Manage own design system |
+| POST | `/design-systems/:id/fork` | Fork an own or public system |
+| GET | `/design-systems/:id/export` | Generate a server-side export |
+| GET | `/presets` | Curated color presets |
+| GET | `/s/:slug` | Public design system view |
 
 There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
 

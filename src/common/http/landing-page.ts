@@ -56,6 +56,7 @@ export const LANDING_PAGE_HTML = `<!doctype html>
         <li><a href="/health/live"><code>GET /health/live</code><span class="tag">liveness</span></a></li>
         <li><a href="/health/ready"><code>GET /health/ready</code><span class="tag">readiness + database</span></a></li>
         <li><a href="/auth/google"><code>GET /auth/google</code><span class="tag">sign in with Google</span></a></li>
+        <li><a href="/presets"><code>GET /presets</code><span class="tag">curated color presets</span></a></li>
       </ul>
     </main>
   </body>
