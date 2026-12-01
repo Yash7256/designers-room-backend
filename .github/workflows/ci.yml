@@ -24,11 +24,20 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Pin npm version
+        run: npm install --global npm@12
+
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Generate Prisma client
         run: npm run prisma:generate
+
+      - name: Type check
+        run: npx tsc --noEmit
 
       - name: Test
         run: npm test
@@ -38,3 +47,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Build migration image
+        run: docker build --target migrate .
+
+      - name: Build application image
+        run: docker build .

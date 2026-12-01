@@ -31,7 +31,6 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY prisma7.config.ts ./
 COPY prisma ./prisma
-COPY generated ./generated
 
 CMD ["npx", "prisma", "migrate", "deploy", "--config", "prisma7.config.ts"]
 
