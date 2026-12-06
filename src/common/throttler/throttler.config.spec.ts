@@ -231,14 +231,19 @@ describe('createThrottlerOptions', () => {
     );
   });
 
-  it('creates shared storage only with both Upstash credentials', () => {
+  it('uses shared storage when both Upstash credentials are present', () => {
     expect(
       createOptions({
         UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
         UPSTASH_REDIS_REST_TOKEN: 'token',
       }).storage,
     ).toBeInstanceOf(UpstashThrottlerStorage);
-    expect(createOptions({ UPSTASH_REDIS_REST_URL: 'https://example.upstash.io' }).storage).toBeUndefined();
-    expect(createOptions({ UPSTASH_REDIS_REST_TOKEN: 'token' }).storage).toBeUndefined();
+    expect(createOptions().storage).toBeUndefined();
+    expect(() => createOptions({ UPSTASH_REDIS_REST_URL: 'https://example.upstash.io' })).toThrow(
+      'must both be set or both be omitted',
+    );
+    expect(() => createOptions({ UPSTASH_REDIS_REST_TOKEN: 'token' })).toThrow(
+      'must both be set or both be omitted',
+    );
   });
 });

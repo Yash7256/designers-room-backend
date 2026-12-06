@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { ExecutionContext } from '@nestjs/common';
+import { Logger, type ExecutionContext } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import { UpstashThrottlerStorage } from './upstash-throttler.storage.js';
@@ -136,7 +136,16 @@ const USER_SCOPED_POLICIES = new Set([
 export function createThrottlerOptions(config: ConfigService): ThrottlerModuleOptions {
   const url = config.get<string>('UPSTASH_REDIS_REST_URL');
   const token = config.get<string>('UPSTASH_REDIS_REST_TOKEN');
+  if (Boolean(url) !== Boolean(token)) {
+    throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must both be set or both be omitted');
+  }
   const storage = url && token ? new UpstashThrottlerStorage(url, token) : undefined;
+  if (!storage && config.get<string>('NODE_ENV') === 'production') {
+    Logger.warn(
+      'Upstash Redis is not configured; throttling will use per-instance memory and will not be shared across serverless instances.',
+      'ThrottlerConfig',
+    );
+  }
   const jwtSecret = config.get<string>('JWT_SECRET');
 
   return {

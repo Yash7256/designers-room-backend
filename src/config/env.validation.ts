@@ -22,8 +22,6 @@ const PRODUCTION_REQUIRED_ENV_KEYS = [
   'ADMIN_EMAIL',
   'CORS_ORIGINS',
   'WEB_APP_URL',
-  'UPSTASH_REDIS_REST_URL',
-  'UPSTASH_REDIS_REST_TOKEN',
 ] as const;
 
 const SIGNING_SECRET_KEYS = [
@@ -129,23 +127,10 @@ export const envValidationSchema = Joi.object({
   // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
   CRON_SECRET: Joi.string().min(32).when('NODE_ENV', { is: 'production', then: Joi.required() }),
 
-  // Shared rate-limit storage. Optional in development; required in production
-  // so throttling counters work across independent serverless instances.
-  UPSTASH_REDIS_REST_URL: Joi.string()
-    .uri()
-    .when('NODE_ENV', {
-      is: 'production',
-      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
-      then: Joi.required(),
-      otherwise: Joi.string().allow('').optional(),
-    }),
-  UPSTASH_REDIS_REST_TOKEN: Joi.string()
-    .when('NODE_ENV', {
-      is: 'production',
-      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
-      then: Joi.required(),
-      otherwise: Joi.string().allow('').optional(),
-    }),
+  // Shared rate-limit storage is optional. Without it, Nest uses its local
+  // in-process throttler storage, which is not shared between serverless instances.
+  UPSTASH_REDIS_REST_URL: Joi.string().uri().allow('').optional(),
+  UPSTASH_REDIS_REST_TOKEN: Joi.string().allow('').optional(),
 
   // Legacy password-style variables must never be present in production.
   SEED_USER_PASSWORD: forbiddenInProduction(),
