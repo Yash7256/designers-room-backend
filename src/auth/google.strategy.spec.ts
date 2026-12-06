@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { GoogleStrategy } from './google.strategy.js';
 
-const CALLBACK_URL = 'https://api.anviklabs.site/auth/google/callback';
+const CALLBACK_URL = 'https://auth.anviklabs.site/auth/google/callback';
 
 type StrategyMock = GoogleStrategy & {
   redirect: ReturnType<typeof vi.fn>;

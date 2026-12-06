@@ -82,6 +82,18 @@ describe('envValidationSchema', () => {
     expect(error?.message).toContain('DIRECT_DATABASE_URL');
   });
 
+  it('accepts the existing DATABASE_DIRECT_URL spelling as a production alias', () => {
+    const expected = 'postgresql://user:pass@direct.example.com:5432/designers_room?schema=public';
+    const { error, value } = envValidationSchema.validate({
+      ...productionBase,
+      DIRECT_DATABASE_URL: undefined,
+      DATABASE_DIRECT_URL: expected,
+    });
+
+    expect(error).toBeUndefined();
+    expect(value.DIRECT_DATABASE_URL).toBe(expected);
+  });
+
   it('rejects DB_POOL_MAX above 20', () => {
     const { error } = envValidationSchema.validate({ ...base, DB_POOL_MAX: 21 });
 
@@ -229,10 +241,11 @@ describe('envValidationSchema', () => {
 
   it('rejects non-canonical Google callback URLs in production', () => {
     for (const googleCallbackUrl of [
-      'https://api.anviklabs.site/auth/google/callback/',
-      'https://api.anviklabs.site/auth/google',
+      'https://auth.anviklabs.site/auth/google/callback/',
+      'https://auth.anviklabs.site/auth/google',
       'https://designersroom.anviklabs.site/auth/google/callback',
-      'http://api.anviklabs.site/auth/google/callback',
+      'http://auth.anviklabs.site/auth/google/callback',
+      'https://api.anviklabs.site/auth/google/callback',
       'https://api.example.com/auth/google/callback',
     ]) {
       const { error } = envValidationSchema.validate({

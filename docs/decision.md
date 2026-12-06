@@ -20,7 +20,7 @@ design-system feature added on top of it.
 - `https://designersroom.anviklabs.site` is the single canonical host.
 - `vercel.json` uses `statusCode: 301` rather than `permanent: true` because
   Vercel emits 308 for the latter.
-- The API remains at `https://api.anviklabs.site`; Vercel's CDN handles
+- The API remains at `https://auth.anviklabs.site`; Vercel's CDN handles
   HTTP-to-HTTPS upgrades.
 
 ## Cookies and CSRF

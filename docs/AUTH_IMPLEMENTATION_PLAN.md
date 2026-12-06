@@ -34,7 +34,7 @@ There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
 ### Transport and hosts
 
 - Canonical frontend origin: `https://designersroom.anviklabs.site`.
-- API origin: `https://api.anviklabs.site`.
+- API origin: `https://auth.anviklabs.site`.
 - `vercel.json` issues 301 redirects from `designersroom.vercel.app` and
   `www.designersroom.anviklabs.site` to the no-www canonical host. Vercel's CDN
   performs the HTTP-to-HTTPS upgrade.
@@ -59,7 +59,7 @@ There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
   same OAuth state cookie.
 - Login requires Google to report `email_verified: true`.
 - Production requires `GOOGLE_CALLBACK_URL` to equal
-  `https://api.anviklabs.site/auth/google/callback` exactly.
+  `https://auth.anviklabs.site/auth/google/callback` exactly.
 
 ### Tokens and authorization
 

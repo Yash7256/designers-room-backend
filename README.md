@@ -53,7 +53,7 @@ npm run start:dev
 | `CRON_SECRET` | ✅ prod | ≥ 32-char random bearer token for `/internal/cleanup` |
 | `GOOGLE_CLIENT_ID` | ✅ | Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | ✅ | Google OAuth client secret |
-| `GOOGLE_CALLBACK_URL` | ✅ | Production must be `https://api.anviklabs.site/auth/google/callback` |
+| `GOOGLE_CALLBACK_URL` | ✅ | Production must be `https://auth.anviklabs.site/auth/google/callback` |
 | `ADMIN_EMAIL` | ✅ | Google account email to grant ADMIN role; the Google `sub` is pinned on first login |
 | `AUDIT_RETENTION_DAYS` | – | Audit log retention for scheduled cleanup (default `365` days) |
 | `PORT` | – | HTTP port (default `3000`) |
@@ -72,7 +72,7 @@ and S256 PKCE. The callback is rejected when the returned state does not match
 that cookie, and the code is exchanged with the PKCE verifier from the same
 cookie. Login is refused unless Google reports `email_verified: true`. In
 production, `GOOGLE_CALLBACK_URL` must be exactly
-`https://api.anviklabs.site/auth/google/callback`, matching the URI registered
+`https://auth.anviklabs.site/auth/google/callback`, matching the URI registered
 in Google Cloud Console.
 
 ### Admin account pinning

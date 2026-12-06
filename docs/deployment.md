@@ -24,11 +24,13 @@ but does not apply database migrations.
   for request traffic. Keep `DB_POOL_MAX=3` per serverless instance.
 - `DIRECT_DATABASE_URL` — direct, non-pooled PostgreSQL URL for Prisma
   migrations only. Required in production; must differ from `DATABASE_URL`.
+  `DATABASE_DIRECT_URL` is also accepted as a compatibility alias for existing
+  Vercel projects; prefer the canonical name when updating the deployment.
 - `JWT_SECRET`, `OAUTH_STATE_SECRET`, `REFRESH_TOKEN_SECRET`, `CRON_SECRET` —
   four independent secrets of at least 32 random characters.
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
 - `GOOGLE_CALLBACK_URL` — for production, exactly
-  `https://api.anviklabs.site/auth/google/callback`. Startup rejects any other
+  `https://auth.anviklabs.site/auth/google/callback`. Startup rejects any other
   value, including a trailing slash or a different host.
 - `ADMIN_EMAIL` — the Google account that bootstraps the ADMIN role. The first
   successful login pins the account to that Google `sub`; later logins must
@@ -93,7 +95,7 @@ upgrades HTTP to HTTPS with a platform `308`; that cannot be changed from
 Add both hostnames to the Vercel project so the non-canonical host can resolve
 and redirect.
 
-The API is served from `https://api.anviklabs.site`. The production refresh
+The API is served from `https://auth.anviklabs.site`. The production refresh
 cookie is `__Host-refresh`, with `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`,
 and no `Domain` attribute. `SameSite=None` is not used.
 
@@ -131,7 +133,7 @@ the real client IP instead of the Cloudflare edge IP. Register this exact
 Google OAuth redirect URI:
 
 ```text
-https://api.anviklabs.site/auth/google/callback
+https://auth.anviklabs.site/auth/google/callback
 ```
 
 The OAuth flow generates an anti-forgery `state` value and an S256 PKCE

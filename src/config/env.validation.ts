@@ -1,7 +1,7 @@
 import Joi from 'joi';
 
 export const PRODUCTION_CORS_ORIGIN = 'https://designersroom.anviklabs.site';
-export const PRODUCTION_GOOGLE_CALLBACK_URL = 'https://api.anviklabs.site/auth/google/callback';
+export const PRODUCTION_GOOGLE_CALLBACK_URL = 'https://auth.anviklabs.site/auth/google/callback';
 
 // On Vercel the app sits behind the Vercel router, so trust one proxy hop by
 // default. This makes req.ip and req.protocol (HTTPS detection) correct, which
@@ -69,9 +69,12 @@ export const envValidationSchema = Joi.object({
     .when('NODE_ENV', {
       is: 'production',
       // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
-      then: Joi.required(),
+      then: Joi.string().uri().default(Joi.ref('DATABASE_DIRECT_URL')).required(),
       otherwise: Joi.string().allow('').optional(),
     }),
+  // Accept the historic Vercel variable spelling while deployments migrate to
+  // the canonical DIRECT_DATABASE_URL name.
+  DATABASE_DIRECT_URL: Joi.string().uri().allow('').optional(),
   DB_POOL_MAX: Joi.number().integer().min(1).max(20).default(3),
 
   // JWT / OAuth secrets. Every signing key has one purpose; reusing a value
