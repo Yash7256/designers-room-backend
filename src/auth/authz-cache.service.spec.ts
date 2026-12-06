@@ -61,7 +61,7 @@ describe('AuthzCacheService', () => {
     const service = createService();
 
     await service.get(profile.id);
-    service.invalidate(profile.id);
+    await service.invalidate(profile.id);
     await service.get(profile.id);
 
     expect(mockRepo.findById).toHaveBeenCalledTimes(2);
@@ -75,6 +75,22 @@ describe('AuthzCacheService', () => {
     await service.get(profile.id);
 
     expect(mockRepo.findById).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps configured authorization cache lifetime at five seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      mockRepo.findById.mockResolvedValue(profile);
+      const service = createService(300);
+
+      await service.get(profile.id);
+      await vi.advanceTimersByTimeAsync(5_001);
+      await service.get(profile.id);
+
+      expect(mockRepo.findById).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not cache a missing user', async () => {

@@ -95,14 +95,14 @@ describe('envValidationSchema', () => {
     expect(value.WEB_APP_URL).toBe('http://localhost:3000');
   });
 
-  it('defaults AUTHZ_CACHE_TTL_SECONDS to 30', () => {
+  it('defaults AUTHZ_CACHE_TTL_SECONDS to 5 seconds', () => {
     const { value, error } = envValidationSchema.validate(base);
 
     expect(error).toBeUndefined();
-    expect(value.AUTHZ_CACHE_TTL_SECONDS).toBe(30);
+    expect(value.AUTHZ_CACHE_TTL_SECONDS).toBe(5);
   });
 
-  it('rejects AUTHZ_CACHE_TTL_SECONDS above 300', () => {
+  it('rejects AUTHZ_CACHE_TTL_SECONDS above 300 seconds', () => {
     const { error } = envValidationSchema.validate({
       ...base,
       AUTHZ_CACHE_TTL_SECONDS: 301,

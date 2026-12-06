@@ -65,8 +65,12 @@ There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
 
 - Access tokens are HS256 JWTs, expire after 15 minutes, and are returned only
   in the JSON body. Clients keep them in memory and send `Authorization: Bearer`.
-- Refresh tokens are stored as SHA-256 digests. Rotation, reuse detection,
-  grace handling, family revocation, absolute expiry, and `logoutAll` are kept.
+- Refresh tokens are stored as SHA-256 digests. An encrypted successor value
+  allows safe refresh retries only during the configured grace window; it is
+  never replayed after revocation or outside that window. The ciphertext stays
+  at rest with its parent row until that expired token row is cleaned up.
+  Out-of-window reuse detection, family revocation, absolute expiry, and
+  `logoutAll` are kept.
 - `JWT_SECRET`, `OAUTH_STATE_SECRET`, `REFRESH_TOKEN_SECRET`, and `CRON_SECRET`
   are distinct, at least 32 characters, and required in production. Placeholder
   values and repeated-character fillers are rejected.

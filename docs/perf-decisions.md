@@ -32,7 +32,7 @@ Behaviour trade-offs made during the speed pass for the auth-only API.
 ## S2 — Cache the per-request user lookup
 
 - **Behaviour:** authenticated requests reuse an in-memory user profile for
-  `AUTHZ_CACHE_TTL_SECONDS` (default `30`, max `300`, `0` disables). With Upstash
+  `AUTHZ_CACHE_TTL_SECONDS` (default `5`, effective max `5`, `0` disables). With Upstash
   configured, a shared Redis L2 backs warm instances. The JWT revocation
   comparison still runs on every request.
 - **Trade-off:** a revoked session or role change can take up to the TTL to apply

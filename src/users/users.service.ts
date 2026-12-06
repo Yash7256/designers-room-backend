@@ -16,7 +16,7 @@ export class UsersService {
 
   async updateProfile(id: string, dto: UpdateProfileDto) {
     const profile = await this.usersRepository.updateProfile(id, dto);
-    this.authzCache.invalidate(id);
+    await this.authzCache.invalidate(id);
     return profile;
   }
 }

@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Request } from 'express';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuthzCacheService } from './authz-cache.service.js';
@@ -46,10 +46,43 @@ export function refreshCookieOptions(isProd: boolean) {
 }
 
 // Refresh tokens carry 384 bits of entropy, so SHA-256 is sufficient for
-// at-rest storage. The plaintext is returned once to the caller; the database
-// stores only the digest and uses it as the lookup key.
+// lookup. A short-lived encrypted copy of a successor is retained solely to
+// make rotation retries replay-safe; the encryption key is separate from JWT.
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function encryptReplacement(value: string, secret: string): string {
+  const iv = randomBytes(12);
+  const key = createHash('sha256').update(secret).digest();
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), ciphertext].map((part) => part.toString('base64url')).join('.');
+}
+
+function decryptReplacement(value: string, secret: string): string {
+  const [encodedIv, encodedTag, encodedCiphertext] = value.split('.');
+  if (!encodedIv || !encodedTag || !encodedCiphertext) throw new Error('Invalid replacement token envelope');
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    createHash('sha256').update(secret).digest(),
+    Buffer.from(encodedIv, 'base64url'),
+  );
+  decipher.setAuthTag(Buffer.from(encodedTag, 'base64url'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encodedCiphertext, 'base64url')),
+    decipher.final(),
+  ]).toString('utf8');
+}
+
+function tryDecryptReplacement(value: string, secret: string): string | null {
+  try {
+    return decryptReplacement(value, secret);
+  } catch {
+    // A rotated/mismatched key or corrupt envelope makes this retry
+    // unrecoverable, but must not turn an auth failure into a 500 response.
+    return null;
+  }
 }
 
 @Injectable()
@@ -59,6 +92,10 @@ export class TokenService {
   private getGraceSeconds(): number {
     const value = this.config.get<number>('REFRESH_GRACE_SECONDS');
     return typeof value === 'number' && value >= 0 ? value : 10;
+  }
+
+  private getRefreshSecret(): string {
+    return this.config.getOrThrow<string>('REFRESH_TOKEN_SECRET');
   }
 
   async issueRefreshToken(userId: string, familyId = randomUUID(), absoluteExpiry = new Date(Date.now() + 90 * DAY), meta?: { userAgent?: string; ipAddress?: string }) {
@@ -81,7 +118,11 @@ export class TokenService {
       const now = new Date();
       if (token.usedAt || token.revokedAt) {
         const graceSeconds = this.getGraceSeconds();
-        if (token.usedAt && graceSeconds > 0 && now.getTime() - token.usedAt.getTime() <= graceSeconds * 1000) {
+        if (token.usedAt && !token.revokedAt && graceSeconds > 0 && now.getTime() - token.usedAt.getTime() <= graceSeconds * 1000) {
+          if (token.replacementTokenCiphertext) {
+            const recovered = tryDecryptReplacement(token.replacementTokenCiphertext, this.getRefreshSecret());
+            if (recovered) return { reuse: false as const, userId: token.userId, raw: recovered, token: null };
+          }
           return { reuse: 'grace' as const };
         }
         await tx.refreshToken.updateMany({ where: { familyId: token.familyId, usedAt: null }, data: { usedAt: now, revokedAt: now } });
@@ -92,8 +133,19 @@ export class TokenService {
       if (token.absoluteExpiry <= now) throw new UnauthorizedException('Session expired, please log in again');
       const consumed = await tx.refreshToken.updateMany({ where: { id: token.id, usedAt: null, revokedAt: null }, data: { usedAt: now, lastUsedAt: now, replacedBy: nextId } });
       if (consumed.count !== 1) {
+        const latest = await tx.refreshToken.findUnique({ where: { tokenHash: hash } });
         const graceSeconds = this.getGraceSeconds();
-        if (graceSeconds > 0) {
+        if (
+          latest?.usedAt &&
+          !latest.revokedAt &&
+          latest.replacementTokenCiphertext &&
+          graceSeconds > 0 &&
+          now.getTime() - latest.usedAt.getTime() <= graceSeconds * 1000
+        ) {
+          const recovered = tryDecryptReplacement(latest.replacementTokenCiphertext, this.getRefreshSecret());
+          if (recovered) return { reuse: false as const, userId: latest.userId, raw: recovered, token: null };
+        }
+        if (graceSeconds > 0 && latest?.usedAt && !latest.revokedAt && now.getTime() - latest.usedAt.getTime() <= graceSeconds * 1000) {
           return { reuse: 'grace' as const };
         }
         await tx.refreshToken.updateMany({ where: { familyId: token.familyId, usedAt: null }, data: { usedAt: now, revokedAt: now } });
@@ -101,6 +153,10 @@ export class TokenService {
         return { reuse: true as const, familyId: token.familyId, userId: token.userId };
       }
       const nextRaw = randomBytes(48).toString('base64url');
+      await tx.refreshToken.update({
+        where: { id: token.id },
+        data: { replacementTokenCiphertext: encryptReplacement(nextRaw, this.getRefreshSecret()) },
+      });
       const createdAt = now;
       const next = await tx.refreshToken.create({ data: {
         id: nextId, userId: token.userId, familyId: token.familyId, familyCreatedAt: token.familyCreatedAt,
@@ -113,7 +169,7 @@ export class TokenService {
     if (outcome.reuse === 'grace') throw new UnauthorizedException('Invalid refresh token');
     if (outcome.reuse === true) {
       await this.prisma.client.user.update({ where: { id: outcome.userId }, data: { sessionsRevokedAt: new Date() } });
-      this.authzCache.invalidate(outcome.userId);
+      await this.authzCache.invalidate(outcome.userId);
       throw new UnauthorizedException('Refresh token reuse detected');
     }
     return outcome;
@@ -127,7 +183,7 @@ export class TokenService {
         await this.prisma.client.refreshToken.updateMany({ where: { familyId: token.familyId, usedAt: null }, data: { usedAt: now, revokedAt: now } });
         await this.prisma.client.refreshToken.updateMany({ where: { familyId: token.familyId, revokedAt: null }, data: { revokedAt: now } });
         await this.prisma.client.user.update({ where: { id: token.userId }, data: { sessionsRevokedAt: now } });
-        this.authzCache.invalidate(token.userId);
+        await this.authzCache.invalidate(token.userId);
       }
     }
   }
@@ -138,7 +194,7 @@ export class TokenService {
     await this.prisma.client.refreshToken.updateMany({ where: { ...where, usedAt: null }, data: { usedAt: now, revokedAt: now } });
     await this.prisma.client.refreshToken.updateMany({ where: { ...where, revokedAt: null }, data: { revokedAt: now } });
     await this.prisma.client.user.update({ where: { id: userId }, data: { sessionsRevokedAt: now } });
-    this.authzCache.invalidate(userId);
+    await this.authzCache.invalidate(userId);
   }
 
   metadata(req: Request) {

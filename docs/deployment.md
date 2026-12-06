@@ -15,6 +15,11 @@ Use the repository root as the project root. `vercel.json` supplies the build,
 rewrite, no-cache, and cleanup cron configuration. Add these environment
 variables in the Vercel project for **Production** and **Preview**:
 
+Before deploying code that changes the Prisma schema, apply the migration with
+the direct database URL (`npx prisma migrate deploy --config prisma7.config.ts`)
+and then deploy the application. The Vercel build generates the Prisma client
+but does not apply database migrations.
+
 - `DATABASE_URL` — pooled PostgreSQL URL (PgBouncer, Neon, or Supabase pooler)
   for request traffic. Keep `DB_POOL_MAX=3` per serverless instance.
 - `DIRECT_DATABASE_URL` — direct, non-pooled PostgreSQL URL for Prisma
@@ -39,7 +44,7 @@ variables in the Vercel project for **Production** and **Preview**:
 - `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` — required in production
   for shared throttler counters and the optional authz L2 cache. Cache reads
   fail open if Redis is unavailable.
-- `AUTHZ_CACHE_TTL_SECONDS` — defaults to `30`; `0` disables the authz cache.
+- `AUTHZ_CACHE_TTL_SECONDS` — defaults to `5`; effective cache lifetime is capped at `5` seconds to bound stale authorization after revocation; `0` disables the authz cache.
 - `AUDIT_RETENTION_DAYS` — defaults to `365` days; accepts `1`–`3650`.
 - `EXPORT_DAILY_QUOTA` — defaults to `50` server-side exports per user per UTC
   day; accepts `1`–`10000`.

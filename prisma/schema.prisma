@@ -46,6 +46,7 @@ model RefreshToken {
   familyCreatedAt DateTime
   absoluteExpiry  DateTime
   replacedBy      String?
+  replacementTokenCiphertext String?
   expiresAt       DateTime
   usedAt          DateTime?
   revokedAt       DateTime?

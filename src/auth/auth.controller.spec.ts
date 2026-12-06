@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Response } from 'express';
 import { AuthController } from './auth.controller.js';
@@ -56,6 +57,22 @@ describe('AuthController refresh', () => {
     expect(hintName).toBe('logged_in');
     expect(hintValue).toBe('1');
     expect(hintOptions).toMatchObject({ httpOnly: false, sameSite: 'lax', path: '/' });
+  });
+
+  it('clears stale session cookies when refresh is rejected', async () => {
+    const authService = {
+      refresh: vi.fn().mockRejectedValue(new UnauthorizedException()),
+      metadata: vi.fn().mockReturnValue({}),
+    };
+    const controller = new AuthController(
+      authService as unknown as AuthService,
+      {} as AuthzCacheService,
+    );
+    const clearCookie = vi.fn();
+    const response = { clearCookie } as unknown as Response;
+
+    await expect(controller.refresh({ headers: {} } as never, response)).rejects.toThrow();
+    expect(clearCookie).toHaveBeenCalledTimes(2);
   });
 
   it('shares the hint cookie across subdomains in production', async () => {

@@ -116,7 +116,7 @@ export const envValidationSchema = Joi.object({
     .when('NODE_ENV', { is: 'production', then: Joi.required(), otherwise: Joi.optional() }),
 
   REFRESH_GRACE_SECONDS: Joi.number().integer().min(0).max(60).default(10),
-  AUTHZ_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(300).default(30),
+  AUTHZ_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(300).default(5),
   // Vercel's edge compresses responses, so app-level compression is off by
   // default to keep cold starts and CPU per invocation low.
   ENABLE_APP_COMPRESSION: Joi.boolean().default(false),

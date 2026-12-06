@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
 import { GoogleCallbackRedirectMiddleware } from './google-callback-redirect.middleware.js';
 
-function request(cookie?: string): Request {
+function request(cookie?: string, originalUrl = '/auth/google/callback?code=abc&state=xyz'): Request {
   return {
     headers: cookie ? { cookie } : {},
-    originalUrl: '/auth/google/callback?code=abc&state=xyz',
+    originalUrl,
   } as Request;
 }
 
@@ -42,7 +42,35 @@ describe('GoogleCallbackRedirectMiddleware', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalledWith(
-      'https://designersroom.vercel.app/api/auth/google/callback?code=abc&state=xyz',
+      'https://designersroom.vercel.app/api/auth/google/callback?code=abc&state=xyz&oauth_proxy=1',
     );
+  });
+
+  it('ends a missing-cookie proxy fallback with a safe login error instead of looping', () => {
+    const redirect = vi.fn();
+    const next = vi.fn();
+
+    new GoogleCallbackRedirectMiddleware().use(
+      request(undefined, '/auth/google/callback?code=abc&state=xyz&oauth_proxy=1'),
+      { redirect } as never,
+      next,
+    );
+
+    expect(redirect).toHaveBeenCalledWith('http://localhost:3000/login?error=oauth-failed');
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('maps provider cancellation to a fixed frontend error without forwarding its query', () => {
+    const redirect = vi.fn();
+    const next = vi.fn();
+
+    new GoogleCallbackRedirectMiddleware().use(
+      request(undefined, '/auth/google/callback?error=access_denied&state=xyz'),
+      { redirect } as never,
+      next,
+    );
+
+    expect(redirect).toHaveBeenCalledWith('http://localhost:3000/login?error=oauth-cancelled');
+    expect(next).not.toHaveBeenCalled();
   });
 });

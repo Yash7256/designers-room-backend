@@ -15,6 +15,10 @@ type AdminCandidate = {
   adminGoogleId?: string | null;
 };
 
+function isUniqueConstraintError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -44,9 +48,34 @@ export class AuthService {
 
     const existingByEmail = await this.prisma.client.user.findUnique({ where: { email } });
     if (!existingByEmail) {
-      const user = await this.prisma.client.user.create({
-        data: { email, googleId: identity.googleId, name: identity.name },
-      });
+      let user: { id: string };
+      try {
+        user = await this.prisma.client.user.create({
+          data: { email, googleId: identity.googleId, name: identity.name },
+        });
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error;
+
+        // Another callback may have created or linked this identity after our
+        // lookup. Resolve the winner instead of turning a legitimate first
+        // login race into a generic server error.
+        const concurrentByGoogleId = await this.prisma.client.user.findUnique({
+          where: { googleId: identity.googleId },
+        });
+        if (concurrentByGoogleId) {
+          await this.verifyAdmin(concurrentByGoogleId, identity, meta);
+          await this.pinAdmin(concurrentByGoogleId, identity, meta);
+          await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: concurrentByGoogleId.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
+          return this.issueTokens(concurrentByGoogleId.id, meta);
+        }
+
+        const concurrentByEmail = await this.prisma.client.user.findUnique({ where: { email } });
+        if (concurrentByEmail?.googleId) {
+          await this.audit.logCritical({ action: 'LOGIN_REJECTED', userId: concurrentByEmail.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google', reason: 'google_id_mismatch' } });
+          throw new UnauthorizedException('Account already linked to a different Google account');
+        }
+        throw error;
+      }
       await this.audit.logDeferred({ action: 'LOGIN_SUCCESS', userId: user.id, ip: meta?.ipAddress, userAgent: meta?.userAgent, metadata: { provider: 'google' } });
       return this.issueTokens(user.id, meta);
     }

@@ -42,7 +42,7 @@ describe('TokenService refresh-token hashing', () => {
     const create = vi.fn().mockImplementation(async ({ data }) => data);
     const service = new TokenService(
       { client: { refreshToken: { create } } } as unknown as PrismaService,
-      { get: vi.fn() } as unknown as ConfigService,
+      { get: vi.fn(), getOrThrow: vi.fn().mockReturnValue('test-refresh-secret') } as unknown as ConfigService,
       { invalidate: vi.fn() } as unknown as AuthzCacheService,
     );
 
@@ -67,7 +67,7 @@ describe('TokenService refresh-token hashing', () => {
     });
     const consume = vi.fn().mockResolvedValue({ count: 1 });
     const create = vi.fn().mockImplementation(async ({ data }) => data);
-    const tx = { refreshToken: { findUnique, updateMany: consume, create } };
+    const tx = { refreshToken: { findUnique, updateMany: consume, update: vi.fn(), create } };
     const service = new TokenService(
       {
         client: {
@@ -77,7 +77,7 @@ describe('TokenService refresh-token hashing', () => {
           user: { update: vi.fn() },
         },
       } as unknown as PrismaService,
-      { get: vi.fn().mockReturnValue(10) } as unknown as ConfigService,
+      { get: vi.fn().mockImplementation((key: string) => key === 'REFRESH_GRACE_SECONDS' ? 10 : undefined), getOrThrow: vi.fn().mockReturnValue('test-refresh-secret') } as unknown as ConfigService,
       { invalidate: vi.fn() } as unknown as AuthzCacheService,
     );
 
@@ -171,7 +171,7 @@ describe('TokenService refresh rotation', () => {
     const create = vi.fn().mockImplementation(async ({ data }: { data: { id: string } }) => data);
     const userUpdate = vi.fn().mockResolvedValue({});
     const tx = {
-      refreshToken: { findUnique, updateMany: consume, create },
+      refreshToken: { findUnique, updateMany: consume, update: vi.fn().mockResolvedValue({}), create },
     };
     const client = {
       refreshToken: { findUnique: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
@@ -182,7 +182,8 @@ describe('TokenService refresh rotation', () => {
     };
     const cache = { invalidate: vi.fn() };
     const config = {
-      get: vi.fn().mockReturnValue(graceSeconds),
+      get: vi.fn().mockImplementation((key: string) => key === 'REFRESH_GRACE_SECONDS' ? graceSeconds : undefined),
+      getOrThrow: vi.fn().mockReturnValue('test-refresh-secret'),
     } as unknown as ConfigService;
     const service = new TokenService(
       { client } as unknown as PrismaService,
@@ -192,8 +193,8 @@ describe('TokenService refresh rotation', () => {
     return { client, consume, create, findUnique, service, tx, userUpdate };
   }
 
-  it('consumes and creates the next token in exactly three rotation queries', async () => {
-    const { client, consume, create, findUnique, service } = createRotationService();
+  it('consumes and creates the next token while storing only an encrypted replay value', async () => {
+    const { client, consume, create, findUnique, service, tx } = createRotationService();
     const expiresAt = new Date(Date.now() + 60_000);
     findUnique.mockResolvedValue({
       id: 'current-token',
@@ -211,25 +212,92 @@ describe('TokenService refresh rotation', () => {
     expect(result.reuse).toBe(false);
     expect(findUnique).toHaveBeenCalledOnce();
     expect(consume).toHaveBeenCalledOnce();
+    expect(tx.refreshToken.update).toHaveBeenCalledWith({
+      where: { id: 'current-token' },
+      data: { replacementTokenCiphertext: expect.any(String) },
+    });
+    expect(tx.refreshToken.update.mock.calls[0]![0].data.replacementTokenCiphertext).not.toContain(result.raw);
     expect(create).toHaveBeenCalledOnce();
     expect(client.refreshToken.updateMany).not.toHaveBeenCalled();
     expect(client.refreshToken.create).not.toHaveBeenCalled();
     expect(consume.mock.calls[0][0].data.replacedBy).toBe(create.mock.calls[0][0].data.id);
   });
 
-  it('keeps a reused token inside the grace window unchanged', async () => {
-    const { consume, create, findUnique, service, userUpdate } = createRotationService(10);
+  it('returns the same rotated token for a retry inside the grace window', async () => {
+    const { consume, create, findUnique, service, tx } = createRotationService(10);
+    const expiresAt = new Date(Date.now() + 60_000);
     findUnique.mockResolvedValue({
+      id: 'current-token',
+      familyCreatedAt: new Date(),
+      expiresAt,
+      absoluteExpiry: expiresAt,
+      replacementTokenCiphertext: null,
+      userId,
+      familyId: 'family',
+      usedAt: null,
+      revokedAt: null,
+    });
+
+    const first = await service.rotate('raw-token');
+    const encrypted = tx.refreshToken.update.mock.calls[0]![0].data.replacementTokenCiphertext as string;
+    findUnique.mockResolvedValue({
+      id: 'current-token',
       usedAt: new Date(Date.now() - 1_000),
       revokedAt: null,
       familyId: 'family',
       userId,
+      replacementTokenCiphertext: encrypted,
     });
 
-    await expect(service.rotate('raw-token')).rejects.toThrow('Invalid refresh token');
-    expect(consume).not.toHaveBeenCalled();
-    expect(create).not.toHaveBeenCalled();
-    expect(userUpdate).not.toHaveBeenCalled();
+    await expect(service.rotate('raw-token')).resolves.toMatchObject({
+      reuse: false,
+      raw: first.raw,
+    });
+    expect(consume).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('recovers the same token when two rotations race to consume a parent', async () => {
+    const { consume, create, findUnique, service, tx } = createRotationService(10);
+    const expiresAt = new Date(Date.now() + 60_000);
+    const parent = {
+      id: 'current-token',
+      familyCreatedAt: new Date(),
+      expiresAt,
+      absoluteExpiry: expiresAt,
+      replacementTokenCiphertext: null,
+      userId,
+      familyId: 'family',
+      usedAt: null,
+      revokedAt: null,
+    };
+    findUnique.mockResolvedValue(parent);
+    const winner = await service.rotate('raw-token');
+    const encrypted = tx.refreshToken.update.mock.calls[0]![0].data.replacementTokenCiphertext as string;
+
+    consume.mockResolvedValueOnce({ count: 0 });
+    findUnique
+      .mockResolvedValueOnce(parent)
+      .mockResolvedValueOnce({ ...parent, usedAt: new Date(), replacementTokenCiphertext: encrypted });
+
+    await expect(service.rotate('raw-token')).resolves.toMatchObject({ raw: winner.raw });
+    expect(consume).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenCalledOnce();
+  });
+
+  it('never replays a replacement after the parent token has been revoked', async () => {
+    const { findUnique, service, consume } = createRotationService(10);
+    findUnique.mockResolvedValue({
+      id: 'revoked-parent',
+      usedAt: new Date(Date.now() - 1_000),
+      revokedAt: new Date(),
+      replacementTokenCiphertext: 'invalid.envelope.value',
+      familyId: 'family',
+      userId,
+    });
+
+    await expect(service.rotate('raw-token')).rejects.toThrow('Refresh token reuse detected');
+    expect(consume).toHaveBeenCalledTimes(2);
   });
 
   it('revokes the whole family when a replay arrives after the grace window', async () => {

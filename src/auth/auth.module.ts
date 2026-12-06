@@ -13,6 +13,7 @@ import { CleanupJob } from './cleanup.job.js';
 import { CleanupService } from './cleanup.service.js';
 import { CleanupController } from './cleanup.controller.js';
 import { GoogleStrategy } from './google.strategy.js';
+import { GoogleAuthGuard } from './google-auth.guard.js';
 import { GoogleCallbackRedirectMiddleware } from './google-callback-redirect.middleware.js';
 import { createJwtModuleOptions } from './jwt.config.js';
 
@@ -32,6 +33,7 @@ import { createJwtModuleOptions } from './jwt.config.js';
     AuthService,
     JwtStrategy,
     GoogleStrategy,
+    GoogleAuthGuard,
     TokenService,
     JwtAuthGuard,
     AuditService,

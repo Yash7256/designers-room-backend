@@ -1,7 +1,6 @@
 import { Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ApiTags } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service.js';
 import { AuthzCacheService } from './authz-cache.service.js';
 import { Public } from './decorators/public.decorator.js';
@@ -12,6 +11,7 @@ import {
   refreshCookieOptions,
 } from './token.service.js';
 import type { GoogleIdentity } from './google.strategy.js';
+import { GoogleAuthGuard } from './google-auth.guard.js';
 
 function readCookie(req: Request, name: string): string | undefined {
   return req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1);
@@ -27,12 +27,12 @@ export class AuthController {
 
   @Get('google')
   @Public()
-  @UseGuards(AuthGuard('google'))
+  @UseGuards(GoogleAuthGuard)
   googleLogin() {}
 
   @Get('google/callback')
   @Public()
-  @UseGuards(AuthGuard('google'))
+  @UseGuards(GoogleAuthGuard)
   async googleCallback(@Req() req: Request & { user: GoogleIdentity }, @Res() res: Response) {
     const result = await this.authService.loginWithGoogle(req.user, this.authService.metadata(req));
     this.setSessionCookies(res, result.refresh_token);
@@ -43,21 +43,27 @@ export class AuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const result = await this.authService.refresh(readCookie(req, this.cookieName()), this.authService.metadata(req));
-    this.setSessionCookies(res, result.refresh_token);
-    const profile = await this.authzCache.get(result.userId);
-    if (!profile) {
-      throw new UnauthorizedException('User no longer exists');
+    try {
+      const result = await this.authService.refresh(readCookie(req, this.cookieName()), this.authService.metadata(req));
+      const profile = await this.authzCache.get(result.userId);
+      if (!profile) {
+        this.clearSessionCookies(res);
+        throw new UnauthorizedException('User no longer exists');
+      }
+      this.setSessionCookies(res, result.refresh_token);
+      return {
+        access_token: result.access_token,
+        user: {
+          id: profile.id,
+          email: profile.email,
+          name: profile.name,
+          role: profile.role,
+        },
+      };
+    } catch (error) {
+      if (error instanceof UnauthorizedException) this.clearSessionCookies(res);
+      throw error;
     }
-    return {
-      access_token: result.access_token,
-      user: {
-        id: profile.id,
-        email: profile.email,
-        name: profile.name,
-        role: profile.role,
-      },
-    };
   }
 
   @Post('logout')

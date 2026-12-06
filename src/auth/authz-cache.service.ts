@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { SharedCacheService } from '../common/cache/shared-cache.service.js';
 import { UsersRepository, type UserProfile } from '../users/users.repository.js';
 
-const DEFAULT_TTL_SECONDS = 30;
+const DEFAULT_TTL_SECONDS = 5;
 const MAX_ENTRIES = 5000;
 
 interface CacheEntry {
@@ -21,8 +21,13 @@ export class AuthzCacheService {
     config: ConfigService,
     private readonly shared?: SharedCacheService,
   ) {
-    this.ttlMs =
-      config.get<number>('AUTHZ_CACHE_TTL_SECONDS', DEFAULT_TTL_SECONDS) * 1000;
+    const configuredTtlSeconds = config.get<number>(
+      'AUTHZ_CACHE_TTL_SECONDS',
+      DEFAULT_TTL_SECONDS,
+    );
+    // Bound cross-instance stale authorization even when a deployment still
+    // carries an older, larger environment value.
+    this.ttlMs = Math.min(configuredTtlSeconds, DEFAULT_TTL_SECONDS) * 1000;
   }
 
   async get(userId: string): Promise<UserProfile | null> {
@@ -54,9 +59,9 @@ export class AuthzCacheService {
     return profile;
   }
 
-  invalidate(userId: string): void {
+  async invalidate(userId: string): Promise<void> {
     this.cache.delete(userId);
-    void this.shared?.del(this.key(userId));
+    await this.shared?.del(this.key(userId));
   }
 
   /** Clears this instance only; shared entries expire within one TTL. */
@@ -65,7 +70,8 @@ export class AuthzCacheService {
   }
 
   private key(userId: string): string {
-    return `authz:v1:${userId}`;
+    // Bypass profiles written by older deployments that used a longer L2 TTL.
+    return `authz:v2:${userId}`;
   }
 
   private store(userId: string, profile: UserProfile): void {

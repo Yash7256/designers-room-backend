@@ -95,6 +95,25 @@ describe('AuthService', () => {
     expect(audit.logDeferred).not.toHaveBeenCalled();
   });
 
+  it('recovers when another callback creates the same Google user first', async () => {
+    const winner = { id: 'winner-user', email: 'ada@example.com', googleId: 'google-sub', name: 'Ada', role: 'USER' };
+    const { service, client, tokens } = setup();
+    client.user.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winner);
+    client.user.create.mockRejectedValueOnce({ code: 'P2002' });
+
+    await expect(service.loginWithGoogle({
+      googleId: 'google-sub',
+      email: 'ada@example.com',
+      name: 'Ada',
+      emailVerified: true,
+    })).resolves.toMatchObject({ access_token: 'access-token' });
+
+    expect(tokens.issueRefreshToken).toHaveBeenCalledWith('winner-user', undefined, undefined, undefined);
+  });
+
   describe('admin Google sub pinning', () => {
     beforeEach(() => {
       vi.stubEnv('ADMIN_EMAIL', 'admin@example.com');

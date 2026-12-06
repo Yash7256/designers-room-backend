@@ -33,6 +33,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
 
+    // OAuth guards may already have sent a fixed frontend redirect when a
+    // provider denies access or state validation fails.
+    if (response.headersSent) return;
+
     // ── Prisma known errors ─────────────────────────────────────────────────
     if (isPrismaError(exception)) {
       if (exception.code === 'P2002') {
