@@ -91,7 +91,19 @@ describe('envValidationSchema', () => {
     });
 
     expect(error).toBeUndefined();
-    expect(value.DIRECT_DATABASE_URL).toBe(expected);
+    expect(value.DATABASE_DIRECT_URL).toBe(expected);
+    expect(value.DIRECT_DATABASE_URL).toBeUndefined();
+  });
+
+  it('requires one direct database URL name in production', () => {
+    const { error } = envValidationSchema.validate({
+      ...productionBase,
+      DIRECT_DATABASE_URL: undefined,
+      DATABASE_DIRECT_URL: undefined,
+    });
+
+    expect(error).toBeDefined();
+    expect(error?.message).toContain('DIRECT_DATABASE_URL is required');
   });
 
   it('rejects DB_POOL_MAX above 20', () => {

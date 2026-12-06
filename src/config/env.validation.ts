@@ -11,7 +11,6 @@ const onVercel = Boolean(process.env['VERCEL']);
 
 const PRODUCTION_REQUIRED_ENV_KEYS = [
   'DATABASE_URL',
-  'DIRECT_DATABASE_URL',
   'JWT_SECRET',
   'OAUTH_STATE_SECRET',
   'REFRESH_TOKEN_SECRET',
@@ -64,14 +63,7 @@ export const envValidationSchema = Joi.object({
   // Request traffic uses the pooled endpoint (PgBouncer / Neon / Supabase
   // pooler). Migrations use DIRECT_DATABASE_URL from the Prisma config only.
   DATABASE_URL: Joi.string().uri().required(),
-  DIRECT_DATABASE_URL: Joi.string()
-    .uri()
-    .when('NODE_ENV', {
-      is: 'production',
-      // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
-      then: Joi.string().uri().default(Joi.ref('DATABASE_DIRECT_URL')).required(),
-      otherwise: Joi.string().allow('').optional(),
-    }),
+  DIRECT_DATABASE_URL: Joi.string().uri().allow('').optional(),
   // Accept the historic Vercel variable spelling while deployments migrate to
   // the canonical DIRECT_DATABASE_URL name.
   DATABASE_DIRECT_URL: Joi.string().uri().allow('').optional(),
@@ -171,7 +163,20 @@ export const envValidationSchema = Joi.object({
         }
       }
 
-      if (value['DIRECT_DATABASE_URL'] === value['DATABASE_URL']) {
+      const directDatabaseUrl = value['DIRECT_DATABASE_URL'] || value['DATABASE_DIRECT_URL'];
+      if (typeof directDatabaseUrl !== 'string' || directDatabaseUrl === '') {
+        return helpers.message({ custom: 'DIRECT_DATABASE_URL is required in production' });
+      }
+      if (
+        value['DIRECT_DATABASE_URL'] &&
+        value['DATABASE_DIRECT_URL'] &&
+        value['DIRECT_DATABASE_URL'] !== value['DATABASE_DIRECT_URL']
+      ) {
+        return helpers.message({
+          custom: 'DIRECT_DATABASE_URL and DATABASE_DIRECT_URL must match when both are set',
+        });
+      }
+      if (directDatabaseUrl === value['DATABASE_URL']) {
         return helpers.message({
           custom: 'DIRECT_DATABASE_URL must be a separate direct connection, not the pooled DATABASE_URL',
         });
