@@ -207,4 +207,160 @@ describe('AuthService', () => {
       }));
     });
   });
+
+  describe('Figma login', () => {
+    const figmaIdentity = (overrides: Record<string, unknown> = {}) => ({
+      figmaId: 'figma-user-1',
+      email: 'ada@example.com',
+      name: 'Ada',
+      ...overrides,
+    });
+
+    function figmaSetup(byFigmaId: unknown = null, byEmail: unknown = null) {
+      const client = {
+        user: {
+          findUnique: vi.fn(({ where }: { where: Record<string, unknown> }) => {
+            if ('figmaId' in where) return Promise.resolve(byFigmaId);
+            if ('googleId' in where) return Promise.resolve(null);
+            return Promise.resolve(byEmail);
+          }),
+          create: vi.fn(({ data }: { data: Record<string, unknown> }) =>
+            Promise.resolve({ id: 'new-user', role: 'USER', ...data })),
+          update: vi.fn(({ data }: { data: Record<string, unknown> }) =>
+            Promise.resolve({ ...(byFigmaId ?? byEmail), ...data })),
+        },
+      };
+      const audit = {
+        logCritical: vi.fn().mockResolvedValue(undefined),
+        logDeferred: vi.fn().mockResolvedValue(undefined),
+        log: vi.fn(),
+      };
+      const tokens = {
+        issueRefreshToken: vi.fn().mockResolvedValue({ raw: 'refresh-token' }),
+      };
+      const jwt = { sign: vi.fn().mockReturnValue('access-token') };
+      const service = new AuthService(
+        jwt as unknown as JwtService,
+        tokens as unknown as TokenService,
+        { client } as unknown as PrismaService,
+        audit as unknown as AuditService,
+      );
+      return { service, client, audit, tokens };
+    }
+
+    it('creates a new account for a first-time Figma login', async () => {
+      const { service, client, audit, tokens } = figmaSetup();
+
+      await expect(service.loginWithFigma(figmaIdentity())).resolves.toMatchObject({
+        access_token: 'access-token',
+      });
+
+      expect(client.user.create).toHaveBeenCalledWith({
+        data: { email: 'ada@example.com', figmaId: 'figma-user-1', name: 'Ada' },
+      });
+      expect(tokens.issueRefreshToken).toHaveBeenCalledWith('new-user', undefined, undefined, undefined);
+      expect(audit.logDeferred).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'LOGIN_SUCCESS',
+        userId: 'new-user',
+        metadata: { provider: 'figma' },
+      }));
+    });
+
+    it('links Figma to an existing email account', async () => {
+      const user = adminUser({ id: 'user-1', role: 'USER', email: 'ada@example.com' });
+      const { service, client } = figmaSetup(null, user);
+
+      await service.loginWithFigma(figmaIdentity());
+
+      expect(client.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { figmaId: 'figma-user-1' },
+      });
+    });
+
+    it('logs in an already-linked Figma account', async () => {
+      const user = adminUser({
+        id: 'user-1',
+        role: 'USER',
+        email: 'ada@example.com',
+        figmaId: 'figma-user-1',
+      });
+      const { service, client } = figmaSetup(user, null);
+
+      await expect(service.loginWithFigma(figmaIdentity())).resolves.toMatchObject({
+        access_token: 'access-token',
+      });
+      expect(client.user.update).not.toHaveBeenCalled();
+    });
+
+    it('never authenticates an ADMIN through Figma by email', async () => {
+      const { service, client, audit } = figmaSetup(
+        null,
+        adminUser({ id: 'admin-1', role: 'ADMIN', email: 'ada@example.com' }),
+      );
+
+      await expect(service.loginWithFigma(figmaIdentity())).rejects.toThrow('Admin access denied');
+
+      expect(client.user.update).not.toHaveBeenCalled();
+      expect(audit.logCritical).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'ADMIN_LOGIN_REJECTED',
+        userId: 'admin-1',
+        metadata: expect.objectContaining({ provider: 'figma', reason: 'figma_not_permitted_for_admin' }),
+      }));
+    });
+
+    it('never authenticates an ADMIN already linked to Figma', async () => {
+      const { service, audit } = figmaSetup(
+        adminUser({ id: 'admin-1', role: 'ADMIN', email: 'ada@example.com', figmaId: 'figma-user-1' }),
+        null,
+      );
+
+      await expect(service.loginWithFigma(figmaIdentity())).rejects.toThrow('Admin access denied');
+      expect(audit.logCritical).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'ADMIN_LOGIN_REJECTED',
+      }));
+    });
+
+    it('rejects a different Figma identity claiming the same email', async () => {
+      const user = adminUser({
+        id: 'user-1',
+        role: 'USER',
+        email: 'ada@example.com',
+        figmaId: 'someone-else',
+      });
+      const { service, client, audit } = figmaSetup(null, user);
+
+      await expect(service.loginWithFigma(figmaIdentity())).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+
+      expect(client.user.update).not.toHaveBeenCalled();
+      expect(audit.logCritical).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'LOGIN_REJECTED',
+        metadata: expect.objectContaining({ provider: 'figma', reason: 'figma_id_mismatch' }),
+      }));
+    });
+
+    it('recovers when another callback creates the same Figma user first', async () => {
+      const winner = {
+        id: 'winner-user',
+        email: 'ada@example.com',
+        name: 'Ada',
+        role: 'USER',
+        figmaId: 'figma-user-1',
+      };
+      const { service, client, tokens } = figmaSetup();
+      client.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(winner);
+      client.user.create.mockRejectedValueOnce({ code: 'P2002' });
+
+      await expect(service.loginWithFigma(figmaIdentity())).resolves.toMatchObject({
+        access_token: 'access-token',
+      });
+
+      expect(tokens.issueRefreshToken).toHaveBeenCalledWith('winner-user', undefined, undefined, undefined);
+    });
+  });
 });

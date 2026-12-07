@@ -274,7 +274,7 @@ export function exportDesignSystem(
   lightPalette: Palette,
   format: ExportFormat,
 ): ExportResult {
-  const darkPalette = generateDarkTheme(lightPalette);
+  const darkPalette = generateDarkTheme(lightPalette, config);
   let body: string | Buffer;
 
   switch (format) {

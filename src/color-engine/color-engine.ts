@@ -121,11 +121,15 @@ export function generatePalette(config: DesignSystemConfigV1): Palette {
     },
   };
 
-  return applyOverrides(palette, parsed.overrides);
+  const themeOverrides = parsed.extensions?.['themeOverrides'];
+  const lightOverrides = typeof themeOverrides === 'object' && themeOverrides !== null
+    ? (themeOverrides as Record<string, Record<string, string>>).light ?? {}
+    : {};
+  return applyOverrides(palette, { ...lightOverrides, ...parsed.overrides });
 }
 
 /** Dark mode mirrors the light scale around the 500 shade. */
-export function generateDarkTheme(palette: Palette): Palette {
+export function generateDarkTheme(palette: Palette, config?: DesignSystemConfigV1): Palette {
   const roles = Object.fromEntries(
     COLOR_ROLES.map((role) => {
       const scale = palette.roles[role];
@@ -149,7 +153,13 @@ export function generateDarkTheme(palette: Palette): Palette {
     }),
   ) as Record<ColorRole, ColorScale>;
 
-  return { roles, meta: { ...palette.meta, theme: 'dark' } };
+  const darkPalette = { roles, meta: { ...palette.meta, theme: 'dark' as const } };
+  const themeOverrides = config ? parseConfig(config).extensions?.['themeOverrides'] : undefined;
+  const darkOverrides = typeof themeOverrides === 'object' && themeOverrides !== null
+    ? (themeOverrides as Record<string, Record<string, string>>).dark ?? {}
+    : {};
+  const configOverrides = config ? parseConfig(config).overrides : {};
+  return applyOverrides(darkPalette, { ...darkOverrides, ...configOverrides });
 }
 
 export function contrastRatio(foreground: string, background: string): number {

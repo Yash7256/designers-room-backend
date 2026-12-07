@@ -1,8 +1,14 @@
 import { Injectable, type NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 
+const CALLBACK_PATH = /^\/auth\/(google|figma)\/callback(?:\/|\?|$)/;
+
+function callbackProvider(originalUrl: string): string | null {
+  return CALLBACK_PATH.exec(originalUrl)?.[1] ?? null;
+}
+
 @Injectable()
-export class GoogleCallbackRedirectMiddleware implements NestMiddleware {
+export class OAuthCallbackRedirectMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const hasOAuthState = (req.headers.cookie ?? '')
       .split(';')
@@ -33,7 +39,13 @@ export class GoogleCallbackRedirectMiddleware implements NestMiddleware {
       return;
     }
 
+    const provider = callbackProvider(req.originalUrl);
+    if (!provider) {
+      res.redirect(`${webAppUrl}/login?error=oauth-failed`);
+      return;
+    }
+
     query.set('oauth_proxy', '1');
-    res.redirect(`${webAppUrl}/api/auth/google/callback?${query.toString()}`);
+    res.redirect(`${webAppUrl}/api/auth/${provider}/callback?${query.toString()}`);
   }
 }

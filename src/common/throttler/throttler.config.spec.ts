@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { ExecutionContext } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it } from 'vitest';
@@ -7,9 +7,11 @@ import {
   isAuthPath,
   isDesignSystemExportPath,
   isDesignSystemForkPath,
+  isDesignSystemMetaPath,
   isDesignSystemWritePath,
   isHealthLivePath,
   isHealthReadyPath,
+  isMcpEndpointPath,
   isRefreshPath,
 } from './throttler.config.js';
 import { UpstashThrottlerStorage } from './upstash-throttler.storage.js';
@@ -99,6 +101,8 @@ const POLICY_NAMES = [
   'design-system-write',
   'design-system-fork',
   'design-system-export',
+  'design-system-live',
+  'mcp',
   'global',
 ] as const;
 
@@ -132,11 +136,19 @@ describe('throttler path helpers', () => {
 
     expect(isDesignSystemExportPath('/design-systems/id-1/export', 'GET')).toBe(true);
     expect(isDesignSystemExportPath('/design-systems/id-1/export', 'POST')).toBe(false);
+
+    expect(isDesignSystemMetaPath('/design-systems/id-1/meta', 'GET')).toBe(true);
+    expect(isDesignSystemMetaPath('/design-systems/id-1/meta', 'PATCH')).toBe(false);
+    expect(isDesignSystemMetaPath('/design-systems/id-1', 'GET')).toBe(false);
+
+    expect(isMcpEndpointPath('/mcp')).toBe(true);
+    expect(isMcpEndpointPath('/mcp/')).toBe(false);
+    expect(isMcpEndpointPath('/mcp/tokens')).toBe(false);
   });
 });
 
 describe('createThrottlerOptions', () => {
-  it('configures the seven named policies', () => {
+  it('configures the nine named policies', () => {
     const options = createOptions();
 
     expect(options.throttlers.map(({ name, limit, ttl }) => ({ name, limit, ttl }))).toEqual([
@@ -146,6 +158,8 @@ describe('createThrottlerOptions', () => {
       { name: 'design-system-write', limit: 60, ttl: 60_000 },
       { name: 'design-system-fork', limit: 10, ttl: 60_000 },
       { name: 'design-system-export', limit: 20, ttl: 60_000 },
+      { name: 'design-system-live', limit: 60, ttl: 60_000 },
+      { name: 'mcp', limit: 120, ttl: 60_000 },
       { name: 'global', limit: 100, ttl: 60_000 },
     ]);
   });
@@ -189,6 +203,26 @@ describe('createThrottlerOptions', () => {
     );
   });
 
+  it('buckets MCP requests by hashed token instead of the raw credential', () => {
+    const options = createOptions();
+    const token = `drm_${'a'.repeat(43)}`;
+    const context = contextWithBearer('/mcp', token);
+    const credential = createHash('sha256').update(token).digest('hex').slice(0, 32);
+
+    expect(options.generateKey?.(context, '203.0.113.7', 'mcp')).toBe(
+      `mcp:token:${credential}`,
+    );
+    expect(options.generateKey?.(context, '203.0.113.7', 'global')).toBe('global:203.0.113.7');
+  });
+
+  it('uses the IP bucket for MCP requests without an MCP token', () => {
+    const secret = 't'.repeat(48);
+    const options = createOptions({ JWT_SECRET: secret });
+    const context = contextWithBearer('/mcp', signTestToken(secret, 'user-42'));
+
+    expect(options.generateKey?.(context, '203.0.113.7', 'mcp')).toBe('mcp:ip:203.0.113.7');
+  });
+
   it('falls back to IP only when no user is attached', () => {
     const options = createOptions();
     const context = contextFor('/design-systems', undefined, 'POST');
@@ -220,6 +254,11 @@ describe('createThrottlerOptions', () => {
     expect(skippedPolicies(options, '/design-systems/id-1/export', undefined, 'GET')).toEqual(
       allSkippedExcept('design-system-export'),
     );
+    expect(skippedPolicies(options, '/design-systems/id-1/meta', undefined, 'GET')).toEqual(
+      allSkippedExcept('design-system-live'),
+    );
+    expect(skippedPolicies(options, '/mcp', undefined, 'POST')).toEqual(allSkippedExcept('mcp'));
+    expect(skippedPolicies(options, '/mcp/tokens')).toEqual(allSkippedExcept('global'));
     expect(skippedPolicies(options, '/presets')).toEqual(allSkippedExcept('global'));
   });
 

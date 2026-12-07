@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { Logger, type ExecutionContext } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
@@ -33,8 +33,7 @@ interface JwtLikePayload {
  * same IP. A verified token may be revoked, but it still identifies the caller
  * for throttling purposes.
  */
-function requestUserId(context: ExecutionContext, secret: string | undefined): string | undefined {
-  const req = context.switchToHttp().getRequest<{
+function requestUserId(context: ExecutionContext, secret: string | undefined): string | undefined {  const req = context.switchToHttp().getRequest<{
     user?: { userId?: string };
     get?: (name: string) => string | undefined;
     headers?: { authorization?: string };
@@ -83,12 +82,33 @@ function requestUserId(context: ExecutionContext, secret: string | undefined): s
   return typeof payload.sub === 'string' && payload.sub.length > 0 ? payload.sub : undefined;
 }
 
+/**
+ * MCP access credentials are opaque strings, not JWTs. Bucket
+ * them by a hash so one client cannot spend another client's quota and the raw
+ * token never appears in throttler keys or logs.
+ */
+function requestMcpCredential(context: ExecutionContext): string | undefined {
+  const req = context.switchToHttp().getRequest<{
+    get?: (name: string) => string | undefined;
+    headers?: { authorization?: string };
+  }>();
+  const header = req.get?.('authorization') ?? req.headers?.authorization;
+  if (!header?.startsWith('Bearer ')) return undefined;
+  const token = header.slice(7).trim();
+  if (!token.startsWith('drm_') && !token.startsWith('drmoa_')) return undefined;
+  return createHash('sha256').update(token).digest('hex').slice(0, 32);
+}
+
 function matches(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
 export function isAuthPath(path: string): boolean {
   return matches(path, '/auth');
+}
+
+export function isMcpEndpointPath(path: string): boolean {
+  return path === '/mcp';
 }
 
 export function isRefreshPath(path: string): boolean {
@@ -115,6 +135,14 @@ export function isDesignSystemForkPath(path: string, method: string): boolean {
   return method.toUpperCase() === 'POST' && /^\/design-systems\/[^/]+\/fork$/.test(path);
 }
 
+/**
+ * Open editors poll this lightweight route every few seconds, so it gets its
+ * own quota instead of spending the general API budget.
+ */
+export function isDesignSystemMetaPath(path: string, method: string): boolean {
+  return method.toUpperCase() === 'GET' && /^\/design-systems\/[^/]+\/meta$/.test(path);
+}
+
 export function isDesignSystemExportPath(path: string, method: string): boolean {
   return method.toUpperCase() === 'GET' && /^\/design-systems\/[^/]+\/export$/.test(path);
 }
@@ -123,7 +151,8 @@ function isDedicatedDesignSystemPath(path: string, method: string): boolean {
   return (
     isDesignSystemWritePath(path, method) ||
     isDesignSystemForkPath(path, method) ||
-    isDesignSystemExportPath(path, method)
+    isDesignSystemExportPath(path, method) ||
+    isDesignSystemMetaPath(path, method)
   );
 }
 
@@ -131,6 +160,7 @@ const USER_SCOPED_POLICIES = new Set([
   'design-system-write',
   'design-system-fork',
   'design-system-export',
+  'design-system-live',
 ]);
 
 export function createThrottlerOptions(config: ConfigService): ThrottlerModuleOptions {
@@ -154,6 +184,10 @@ export function createThrottlerOptions(config: ConfigService): ThrottlerModuleOp
     // routes bucket by both user and IP so one account cannot evade its quota
     // by rotating addresses, and an attacker cannot spend another user's quota.
     generateKey: (context, tracker, throttlerName) => {
+      if (throttlerName === 'mcp') {
+        const credential = requestMcpCredential(context);
+        return credential ? `mcp:token:${credential}` : `mcp:ip:${tracker}`;
+      }
       if (!USER_SCOPED_POLICIES.has(throttlerName)) return `${throttlerName}:${tracker}`;
       const userId = requestUserId(context, jwtSecret);
       return userId
@@ -210,6 +244,22 @@ export function createThrottlerOptions(config: ConfigService): ThrottlerModuleOp
         },
       },
       {
+        // 3s polling is 20/min; leave headroom for several tabs and manual checks.
+        name: 'design-system-live',
+        limit: 60,
+        ttl: MINUTE,
+        skipIf: (context) => {
+          const path = requestPath(context);
+          return !isDesignSystemMetaPath(path, requestMethod(context));
+        },
+      },
+      {
+        name: 'mcp',
+        limit: 120,
+        ttl: MINUTE,
+        skipIf: (context) => !isMcpEndpointPath(requestPath(context)),
+      },
+      {
         name: 'global',
         limit: 100,
         ttl: MINUTE,
@@ -219,6 +269,7 @@ export function createThrottlerOptions(config: ConfigService): ThrottlerModuleOp
             isAuthPath(path) ||
             isHealthReadyPath(path) ||
             isHealthLivePath(path) ||
+            isMcpEndpointPath(path) ||
             isDedicatedDesignSystemPath(path, requestMethod(context))
           );
         },

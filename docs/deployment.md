@@ -32,6 +32,11 @@ but does not apply database migrations.
 - `GOOGLE_CALLBACK_URL` — for production, exactly
   `https://auth.anviklabs.site/auth/google/callback`. Startup rejects any other
   value, including a trailing slash or a different host.
+- `FIGMA_CLIENT_ID`, `FIGMA_CLIENT_SECRET`, `FIGMA_CALLBACK_URL` — optional Figma
+  login. Set all three to enable it or leave all three unset to disable it; a
+  partial set fails startup. Production requires the callback to be exactly
+  `https://auth.anviklabs.site/auth/figma/callback`. Figma cannot authenticate
+  ADMIN accounts.
 - `ADMIN_EMAIL` — the Google account that bootstraps the ADMIN role. The first
   successful login pins the account to that Google `sub`; later logins must
   present the same subject.
@@ -43,13 +48,21 @@ but does not apply database migrations.
 - `COOKIE_DOMAIN` — optional parent domain for the JS-readable `logged_in`
   hint cookie. Defaults to `.anviklabs.site` in production.
 - `DB_POOL_MAX` — pool size per process; use `3` on serverless.
-- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` — required in production
-  for shared throttler counters and the optional authz L2 cache. Cache reads
-  fail open if Redis is unavailable.
+- `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` — optional. Set both to
+  share throttler counters across serverless instances and enable the authz L2
+  cache. Leave both unset to start without Redis; throttling then uses
+  per-instance memory and is not shared across instances. A partial pair is
+  rejected. Authz cache reads fail open if Redis becomes unavailable.
 - `AUTHZ_CACHE_TTL_SECONDS` — defaults to `5`; effective cache lifetime is capped at `5` seconds to bound stale authorization after revocation; `0` disables the authz cache.
 - `AUDIT_RETENTION_DAYS` — defaults to `365` days; accepts `1`–`3650`.
 - `EXPORT_DAILY_QUOTA` — defaults to `50` server-side exports per user per UTC
   day; accepts `1`–`10000`.
+- `MCP_TOKEN_TTL_DAYS` — defaults to `90` days; maximum lifetime for scoped MCP
+  personal access tokens, accepts `1`–`365`. Clients may request a shorter
+  lifetime; the server never issues a longer one.
+- `MCP_PUBLIC_URL` — optional canonical public URL for OAuth issuer/resource
+  metadata (for production, `https://api.anviklabs.site`). If omitted, production
+  uses that API origin and local development uses the request origin.
 - `ENABLE_APP_COMPRESSION` — defaults to `false`; Vercel compresses at the edge.
 - `TRUST_PROXY` — no change needed on Vercel; use `2` when Cloudflare fronts it.
 
@@ -67,7 +80,7 @@ treat it as compromised and rotate it everywhere before deploying. No default
 or seed password is supported: `SEED_USER_PASSWORD`, `DEFAULT_PASSWORD`, and
 `ADMIN_PASSWORD` are rejected in production.
 
-Rate limits use shared one-minute Upstash windows: `10/min` for `/auth/*`,
+With Upstash configured, rate limits use shared one-minute windows: `10/min` for `/auth/*`,
 `30/min` for `/auth/refresh`, `10/min` for `/health/ready`, `60/min` for design
 system saves, `10/min` for forks, `20/min` for exports, and `100/min` for all
 other routes. Design-system write/fork/export counters include both the user ID
@@ -129,17 +142,18 @@ or authentication paths. The Vercel function already sends `Cache-Control:
 no-store` for every response.
 
 With the Cloudflare proxy enabled, set `TRUST_PROXY=2` so rate limiting keys on
-the real client IP instead of the Cloudflare edge IP. Register this exact
-Google OAuth redirect URI:
+the real client IP instead of the Cloudflare edge IP. Register these exact OAuth
+redirect URIs:
 
 ```text
 https://auth.anviklabs.site/auth/google/callback
+https://auth.anviklabs.site/auth/figma/callback   (only if Figma login is enabled)
 ```
 
 The OAuth flow generates an anti-forgery `state` value and an S256 PKCE
 verifier, stores both in the signed `oauth-state` cookie, and validates the state
-before exchanging the code. Sign-in is rejected unless Google's `email_verified`
-claim is `true`.
+before exchanging the code. Google sign-in is rejected unless Google's
+`email_verified` claim is `true`. Figma login is rejected for ADMIN accounts.
 
 Admin access is role-gated and pinned to a Google subject. The role is stored in
 the database; the first successful login saves the Google `sub` in

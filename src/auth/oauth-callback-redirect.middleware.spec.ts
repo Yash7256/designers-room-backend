@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
-import { GoogleCallbackRedirectMiddleware } from './google-callback-redirect.middleware.js';
+import { OAuthCallbackRedirectMiddleware } from './oauth-callback-redirect.middleware.js';
 
 function request(cookie?: string, originalUrl = '/auth/google/callback?code=abc&state=xyz'): Request {
   return {
@@ -13,7 +13,7 @@ function response() {
   return { redirect: vi.fn() } as unknown as Response & { redirect: ReturnType<typeof vi.fn> };
 }
 
-describe('GoogleCallbackRedirectMiddleware', () => {
+describe('OAuthCallbackRedirectMiddleware', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -23,7 +23,7 @@ describe('GoogleCallbackRedirectMiddleware', () => {
     const next = vi.fn() as NextFunction;
     const res = response();
 
-    new GoogleCallbackRedirectMiddleware().use(
+    new OAuthCallbackRedirectMiddleware().use(
       request('oauth-state=value; oauth-state.sig=signature'),
       res,
       next,
@@ -33,25 +33,32 @@ describe('GoogleCallbackRedirectMiddleware', () => {
     expect(res.redirect).not.toHaveBeenCalled();
   });
 
-  it('bounces to the web app proxy when the OAuth state cookie is absent', () => {
-    vi.stubEnv('WEB_APP_URL', 'https://designersroom.vercel.app/');
-    const next = vi.fn() as NextFunction;
-    const res = response();
+  it.each(['google', 'figma'])(
+    'bounces a %s callback to the web app proxy when the OAuth state cookie is absent',
+    (provider) => {
+      vi.stubEnv('WEB_APP_URL', 'https://designersroom.vercel.app/');
+      const next = vi.fn() as NextFunction;
+      const res = response();
 
-    new GoogleCallbackRedirectMiddleware().use(request(), res, next);
+      new OAuthCallbackRedirectMiddleware().use(
+        request(undefined, `/auth/${provider}/callback?code=abc&state=xyz`),
+        res,
+        next,
+      );
 
-    expect(next).not.toHaveBeenCalled();
-    expect(res.redirect).toHaveBeenCalledWith(
-      'https://designersroom.vercel.app/api/auth/google/callback?code=abc&state=xyz&oauth_proxy=1',
-    );
-  });
+      expect(next).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        `https://designersroom.vercel.app/api/auth/${provider}/callback?code=abc&state=xyz&oauth_proxy=1`,
+      );
+    },
+  );
 
   it('ends a missing-cookie proxy fallback with a safe login error instead of looping', () => {
     const redirect = vi.fn();
     const next = vi.fn();
 
-    new GoogleCallbackRedirectMiddleware().use(
-      request(undefined, '/auth/google/callback?code=abc&state=xyz&oauth_proxy=1'),
+    new OAuthCallbackRedirectMiddleware().use(
+      request(undefined, '/auth/figma/callback?code=abc&state=xyz&oauth_proxy=1'),
       { redirect } as never,
       next,
     );
@@ -64,13 +71,27 @@ describe('GoogleCallbackRedirectMiddleware', () => {
     const redirect = vi.fn();
     const next = vi.fn();
 
-    new GoogleCallbackRedirectMiddleware().use(
-      request(undefined, '/auth/google/callback?error=access_denied&state=xyz'),
+    new OAuthCallbackRedirectMiddleware().use(
+      request(undefined, '/auth/figma/callback?error=access_denied&state=xyz'),
       { redirect } as never,
       next,
     );
 
     expect(redirect).toHaveBeenCalledWith('http://localhost:3000/login?error=oauth-cancelled');
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the callback path has no recognizable provider', () => {
+    const redirect = vi.fn();
+    const next = vi.fn();
+
+    new OAuthCallbackRedirectMiddleware().use(
+      request(undefined, '/auth/unknown/callback?code=abc'),
+      { redirect } as never,
+      next,
+    );
+
+    expect(redirect).toHaveBeenCalledWith('http://localhost:3000/login?error=oauth-failed');
     expect(next).not.toHaveBeenCalled();
   });
 });

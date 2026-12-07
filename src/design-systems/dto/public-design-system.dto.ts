@@ -23,6 +23,15 @@ export class PublicDesignSystemDto {
 
   @ApiProperty()
   @Expose()
+  viewCount!: number;
+
+  // Display name only. The owner's email and auth identifiers stay private.
+  @ApiProperty({ type: Object })
+  @Expose()
+  author!: { id: string; name: string };
+
+  @ApiProperty()
+  @Expose()
   createdAt!: Date;
 
   @ApiProperty()
@@ -35,6 +44,8 @@ export class PublicDesignSystemDto {
     dto.name = record.name;
     dto.config = record.config as DesignSystemConfigV1;
     dto.slug = record.slug;
+    dto.viewCount = record.viewCount ?? 0;
+    dto.author = record.author ?? { id: record.userId, name: 'Designer' };
     dto.createdAt = record.createdAt;
     dto.updatedAt = record.updatedAt;
     return dto;

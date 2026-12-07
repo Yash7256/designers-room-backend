@@ -14,7 +14,8 @@ import { CleanupService } from './cleanup.service.js';
 import { CleanupController } from './cleanup.controller.js';
 import { GoogleStrategy } from './google.strategy.js';
 import { GoogleAuthGuard } from './google-auth.guard.js';
-import { GoogleCallbackRedirectMiddleware } from './google-callback-redirect.middleware.js';
+import { FigmaOAuthService } from './figma-oauth.service.js';
+import { OAuthCallbackRedirectMiddleware } from './oauth-callback-redirect.middleware.js';
 import { createJwtModuleOptions } from './jwt.config.js';
 
 @Module({
@@ -34,6 +35,7 @@ import { createJwtModuleOptions } from './jwt.config.js';
     JwtStrategy,
     GoogleStrategy,
     GoogleAuthGuard,
+    FigmaOAuthService,
     TokenService,
     JwtAuthGuard,
     AuditService,
@@ -45,7 +47,10 @@ import { createJwtModuleOptions } from './jwt.config.js';
 export class AuthModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(GoogleCallbackRedirectMiddleware)
-      .forRoutes({ path: 'auth/google/callback', method: RequestMethod.GET });
+      .apply(OAuthCallbackRedirectMiddleware)
+      .forRoutes(
+        { path: 'auth/google/callback', method: RequestMethod.GET },
+        { path: 'auth/figma/callback', method: RequestMethod.GET },
+      );
   }
 }

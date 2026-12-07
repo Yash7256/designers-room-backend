@@ -81,11 +81,13 @@ describe('AppController (e2e)', () => {
     accessToken = signAccessToken(user.id);
     otherAccessToken = signAccessToken(otherUser.id);
 
+    await prisma.client.mcpToken.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.client.designSystem.deleteMany({ where: { userId: { in: userIds } } });
   });
 
   afterAll(async () => {
     if (prisma) {
+      await prisma.client.mcpToken.deleteMany({ where: { userId: { in: userIds } } });
       await prisma.client.designSystem.deleteMany({ where: { userId: { in: userIds } } });
     }
     await app.close();
@@ -258,6 +260,197 @@ describe('AppController (e2e)', () => {
       expect(res.body.filename).toContain('.css');
       expect(res.body.content).toContain(':root {');
       expect(res.body.content).toContain('--color-primary-600:');
+    });
+  });
+
+  describe('MCP', () => {
+    let writeToken: string;
+    let writeTokenId: string;
+    let readToken: string;
+    let createdSystemId: string | undefined;
+
+    const rpc = (token: string, body: Record<string, unknown>) =>
+      request(app.getHttpServer())
+        .post('/mcp')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Accept', 'application/json, text/event-stream')
+        .send(body);
+
+    it('creates a scoped token and returns the raw value only once', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/mcp/tokens')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ name: 'E2E AI client', scopes: ['read', 'write'], expiresInDays: 1 })
+        .expect(201);
+
+      expect(res.body.token).toMatch(/^drm_[A-Za-z0-9_-]{43}$/);
+      expect(res.body.warning).toMatch(/not be shown again/i);
+      expect(res.body.scopes).toEqual(['read', 'write']);
+      writeToken = res.body.token as string;
+      writeTokenId = res.body.id as string;
+
+      const list = await request(app.getHttpServer())
+        .get('/mcp/tokens')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+      const summary = (list.body as Array<Record<string, unknown>>).find(
+        (item) => item.id === writeTokenId,
+      );
+      expect(summary).toBeTruthy();
+      expect(summary).not.toHaveProperty('token');
+      expect(summary).not.toHaveProperty('tokenHash');
+      expect(summary!['tokenPrefix']).toBe(writeToken.slice(0, 12));
+    });
+
+    it('creates a read-only token for scope checks', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/mcp/tokens')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .send({ name: 'E2E read client', scopes: ['read'] })
+        .expect(201);
+
+      readToken = res.body.token as string;
+    });
+
+    it('rejects the web session JWT at the MCP endpoint', async () => {
+      const res = await rpc(accessToken, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'ping',
+      }).expect(401);
+
+      expect(res.headers['www-authenticate']).toContain('designers-room-mcp');
+    });
+
+    it('initializes JSON-RPC and returns the protocol header', async () => {
+      const res = await rpc(writeToken, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'e2e', version: '1.0.0' },
+        },
+      }).expect(200);
+
+      expect(res.headers['mcp-protocol-version']).toBe('2025-03-26');
+      expect(res.body.result.protocolVersion).toBe('2025-03-26');
+      expect(res.body.result.capabilities.tools).toEqual({ listChanged: false });
+      expect(res.body.result.serverInfo.name).toBe('designers-room');
+    });
+
+    it('acknowledges notifications with 202 and no body', async () => {
+      const res = await rpc(writeToken, {
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      }).expect(202);
+
+      expect(res.text).toBe('');
+    });
+
+    it('lists only tools allowed by the token scopes', async () => {
+      const writeList = await rpc(writeToken, {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/list',
+      }).expect(200);
+      const writeNames = (writeList.body.result.tools as Array<{ name: string }>).map(
+        (tool) => tool.name,
+      );
+      expect(writeNames).toContain('create_color_system');
+      expect(writeNames).toContain('get_color_system');
+
+      const readList = await rpc(readToken, {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/list',
+      }).expect(200);
+      const readNames = (readList.body.result.tools as Array<{ name: string }>).map(
+        (tool) => tool.name,
+      );
+      expect(readNames).toContain('get_color_system');
+      expect(readNames).not.toContain('create_color_system');
+    });
+
+    it('refuses write tools for a read-only token', async () => {
+      const res = await rpc(readToken, {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'create_color_system',
+          arguments: { name: 'Not allowed', brandColors: { primary: '#2563eb' } },
+        },
+      }).expect(200);
+
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toMatch(/"write" scope/);
+    });
+
+    it('creates a palette from brand colors with a write token', async () => {
+      const res = await rpc(writeToken, {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          name: 'create_color_system',
+          arguments: {
+            name: 'MCP e2e palette',
+            brandColors: { primary: '#0ea5e9', harmonyMode: 'analogous' },
+          },
+        },
+      }).expect(200);
+
+      expect(res.body.result.isError).toBeUndefined();
+      createdSystemId = res.body.result.structuredContent.id as string;
+      expect(createdSystemId).toBeTruthy();
+      expect(res.body.result.structuredContent.url).toContain('/craftroom?id=');
+
+      await request(app.getHttpServer())
+        .get(`/design-systems/${createdSystemId}`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(200);
+    });
+
+    it('reads the created palette back through MCP', async () => {
+      const res = await rpc(readToken, {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: { name: 'get_color_system', arguments: { id: createdSystemId } },
+      }).expect(200);
+
+      expect(res.body.result.isError).toBeUndefined();
+      expect(res.body.result.structuredContent.id).toBe(createdSystemId);
+      expect(res.body.result.structuredContent.config.baseColors.primary).toBe('#0ea5e9');
+    });
+
+    it('answers GET with 405 and DELETE with 204', async () => {
+      const get = await request(app.getHttpServer())
+        .get('/mcp')
+        .set('Authorization', `Bearer ${writeToken}`)
+        .expect(405);
+      expect(get.headers['allow']).toBe('POST, DELETE');
+
+      await request(app.getHttpServer())
+        .delete('/mcp')
+        .set('Authorization', `Bearer ${writeToken}`)
+        .expect(204);
+    });
+
+    it('revokes a token and rejects it afterwards', async () => {
+      await request(app.getHttpServer())
+        .delete(`/mcp/tokens/${writeTokenId}`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(204);
+
+      await rpc(writeToken, { jsonrpc: '2.0', id: 7, method: 'ping' }).expect(401);
+
+      await request(app.getHttpServer())
+        .delete(`/mcp/tokens/${writeTokenId}`)
+        .set('Authorization', `Bearer ${accessToken}`)
+        .expect(204);
     });
   });
 });

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Req } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
@@ -24,5 +24,21 @@ export class UsersController {
   ) {
     const profile = await this.usersService.updateProfile(request.user.userId, dto);
     return UserProfileDto.from(profile);
+  }
+
+  @Get(':id/follow-status')
+  getFollowStatus(
+    @Req() request: Request & { user: { userId: string } },
+    @Param('id') id: string,
+  ) {
+    return this.usersService.getFollowStatus(request.user.userId, id);
+  }
+
+  @Post(':id/follow')
+  toggleFollow(
+    @Req() request: Request & { user: { userId: string } },
+    @Param('id') id: string,
+  ) {
+    return this.usersService.toggleFollow(request.user.userId, id);
   }
 }

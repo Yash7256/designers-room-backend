@@ -10,10 +10,12 @@ import { RolesGuard } from './auth/guards/roles.guard.js';
 import { SharedCacheModule } from './common/cache/shared-cache.module.js';
 import { createThrottlerOptions } from './common/throttler/throttler.config.js';
 import { envValidationSchema } from './config/env.validation.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { DesignSystemsModule } from './design-systems/design-systems.module.js';
 import { ExportsModule } from './exports/exports.module.js';
 import { HealthModule } from './health/health.module.js';
+import { McpModule } from './mcp/mcp.module.js';
 import { PresetsModule } from './presets/presets.module.js';
 import { ShareModule } from './share/share.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -42,11 +44,13 @@ void configModule.catch(() => undefined);
     AuthzCacheModule,
     AuthModule,
     UsersModule,
+    DashboardModule,
     DesignSystemsModule,
     ShareModule,
     PresetsModule,
     ExportsModule,
     HealthModule,
+    McpModule,
   ],
   controllers: [AppController],
   providers: [

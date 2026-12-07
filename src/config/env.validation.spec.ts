@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PRODUCTION_CORS_ORIGIN,
+  PRODUCTION_FIGMA_CALLBACK_URL,
   PRODUCTION_GOOGLE_CALLBACK_URL,
   envValidationSchema,
 } from './env.validation.js';
@@ -41,8 +42,6 @@ const productionRequiredKeys = [
   'ADMIN_EMAIL',
   'CORS_ORIGINS',
   'WEB_APP_URL',
-  'UPSTASH_REDIS_REST_URL',
-  'UPSTASH_REDIS_REST_TOKEN',
 ] as const;
 
 describe('envValidationSchema', () => {
@@ -275,19 +274,78 @@ describe('envValidationSchema', () => {
     expect(error).toBeUndefined();
   });
 
-  it('requires shared rate-limit storage in production', () => {
+  it('allows Figma login to be omitted entirely', () => {
+    const { error } = envValidationSchema.validate(productionBase);
+
+    expect(error).toBeUndefined();
+  });
+
+  it('accepts a complete Figma configuration with the canonical production callback', () => {
+    const { error } = envValidationSchema.validate({
+      ...productionBase,
+      FIGMA_CLIENT_ID: 'figma-client-id',
+      FIGMA_CLIENT_SECRET: 'figma-client-secret',
+      FIGMA_CALLBACK_URL: PRODUCTION_FIGMA_CALLBACK_URL,
+    });
+
+    expect(error).toBeUndefined();
+  });
+
+  it('requires Figma variables to be configured together', () => {
+    for (const patch of [
+      { FIGMA_CLIENT_ID: 'figma-client-id' },
+      { FIGMA_CLIENT_ID: 'figma-client-id', FIGMA_CLIENT_SECRET: 'figma-client-secret' },
+      { FIGMA_CLIENT_SECRET: 'figma-client-secret', FIGMA_CALLBACK_URL: PRODUCTION_FIGMA_CALLBACK_URL },
+    ]) {
+      const { error } = envValidationSchema.validate({ ...productionBase, ...patch });
+
+      expect(error, JSON.stringify(patch)).toBeDefined();
+      expect(error?.message).toContain('must be set together');
+    }
+  });
+
+  it('rejects a non-canonical Figma callback URL in production', () => {
+    for (const figmaCallbackUrl of [
+      'http://auth.anviklabs.site/auth/figma/callback',
+      'https://designersroom.anviklabs.site/auth/figma/callback',
+      'https://auth.anviklabs.site/auth/figma/callback/',
+      'https://api.anviklabs.site/auth/figma/callback',
+    ]) {
+      const { error } = envValidationSchema.validate({
+        ...productionBase,
+        FIGMA_CLIENT_ID: 'figma-client-id',
+        FIGMA_CLIENT_SECRET: 'figma-client-secret',
+        FIGMA_CALLBACK_URL: figmaCallbackUrl,
+      });
+
+      expect(error, `${figmaCallbackUrl} should be rejected`).toBeDefined();
+    }
+  });
+
+  it('allows a local Figma callback URL outside production', () => {
+    const { error } = envValidationSchema.validate({
+      ...base,
+      FIGMA_CLIENT_ID: 'figma-client-id',
+      FIGMA_CLIENT_SECRET: 'figma-client-secret',
+      FIGMA_CALLBACK_URL: 'http://localhost:3000/auth/figma/callback',
+    });
+
+    expect(error).toBeUndefined();
+  });
+
+  it('allows production startup without shared rate-limit storage', () => {
     const withoutUpstash = Object.fromEntries(
       Object.entries(productionBase).filter(([key]) => !key.startsWith('UPSTASH_')),
     );
     const { error } = envValidationSchema.validate(withoutUpstash);
 
-    expect(error).toBeDefined();
+    expect(error).toBeUndefined();
   });
 
-  it('rejects empty production Upstash credentials', () => {
+  it('requires Upstash credentials to be configured as a pair', () => {
     for (const patch of [
-      { UPSTASH_REDIS_REST_URL: '' },
-      { UPSTASH_REDIS_REST_TOKEN: '' },
+      { UPSTASH_REDIS_REST_URL: 'https://example.upstash.io', UPSTASH_REDIS_REST_TOKEN: '' },
+      { UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: 'token' },
     ]) {
       const { error } = envValidationSchema.validate({
         ...productionBase,
@@ -296,6 +354,16 @@ describe('envValidationSchema', () => {
 
       expect(error).toBeDefined();
     }
+  });
+
+  it('allows both Upstash values to be empty in production', () => {
+    const { error } = envValidationSchema.validate({
+      ...productionBase,
+      UPSTASH_REDIS_REST_URL: '',
+      UPSTASH_REDIS_REST_TOKEN: '',
+    });
+
+    expect(error).toBeUndefined();
   });
 
   it('allows local rate limiting without Upstash credentials', () => {

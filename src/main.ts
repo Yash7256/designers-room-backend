@@ -16,7 +16,14 @@ type HelmetFactory = (options?: Readonly<HelmetOptions>) => RequestHandler;
 const helmet = helmetImport as unknown as HelmetFactory;
 
 const CORS_ALLOWED_METHODS = ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] as const;
-const CORS_ALLOWED_HEADERS = ['Accept', 'Authorization', 'Content-Type', 'X-Requested-With'] as const;
+const CORS_ALLOWED_HEADERS = [
+  'Accept',
+  'Authorization',
+  'Content-Type',
+  'MCP-Protocol-Version',
+  'X-Requested-With',
+] as const;
+const CORS_EXPOSED_HEADERS = ['MCP-Protocol-Version', 'WWW-Authenticate'] as const;
 
 export async function createNestApp(): Promise<INestApplication> {
   // abortOnError: false turns a bootstrap failure into a rejected promise
@@ -71,7 +78,7 @@ export async function createNestApp(): Promise<INestApplication> {
     app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   }
 
-  // Used only to preserve Google OAuth's short-lived anti-forgery state.
+  // Used only to preserve OAuth (Google/Figma) short-lived anti-forgery state.
   // Application sessions remain the signed access token plus refresh cookie.
   app.use(
     '/auth',
@@ -105,6 +112,7 @@ export async function createNestApp(): Promise<INestApplication> {
       credentials: true,
       methods: [...CORS_ALLOWED_METHODS],
       allowedHeaders: [...CORS_ALLOWED_HEADERS],
+      exposedHeaders: [...CORS_EXPOSED_HEADERS],
     });
   }
 

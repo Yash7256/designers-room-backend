@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 import type { DesignSystemConfigV1 } from '../../color-engine/types.js';
 import { API_VISIBILITIES, DESIGN_SYSTEM_VISIBILITIES, type DesignSystemVisibility } from '../../color-engine/types.js';
 import { IsDesignSystemConfig } from './design-system-config.validator.js';
@@ -31,4 +31,14 @@ export class UpdateDesignSystemDto {
   @IsOptional()
   @IsBoolean()
   snapshot?: boolean;
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    description:
+      'Revision the caller last read. When it no longer matches, the write is rejected with 409 and the current palette.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  expectedRevision?: number;
 }

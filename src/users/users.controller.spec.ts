@@ -11,6 +11,7 @@ const profile = {
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   sessionsRevokedAt: null,
   googleId: 'private-sub',
+  figmaId: 'private-figma-id',
   adminGoogleId: 'private-sub',
 } as unknown as UserProfile;
 
@@ -31,6 +32,7 @@ describe('UsersController', () => {
       createdAt: profile.createdAt,
     });
     expect(result).not.toHaveProperty('googleId');
+    expect(result).not.toHaveProperty('figmaId');
     expect(result).not.toHaveProperty('adminGoogleId');
     expect(result).not.toHaveProperty('sessionsRevokedAt');
   });

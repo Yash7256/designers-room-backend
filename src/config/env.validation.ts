@@ -2,6 +2,15 @@ import Joi from 'joi';
 
 export const PRODUCTION_CORS_ORIGIN = 'https://designersroom.anviklabs.site';
 export const PRODUCTION_GOOGLE_CALLBACK_URL = 'https://auth.anviklabs.site/auth/google/callback';
+export const PRODUCTION_FIGMA_CALLBACK_URL = 'https://auth.anviklabs.site/auth/figma/callback';
+
+// Figma login is optional so an existing deployment can start before the
+// Figma OAuth app exists. When configured, all three values must be present.
+const FIGMA_ENV_KEYS = [
+  'FIGMA_CLIENT_ID',
+  'FIGMA_CLIENT_SECRET',
+  'FIGMA_CALLBACK_URL',
+] as const;
 
 // On Vercel the app sits behind the Vercel router, so trust one proxy hop by
 // default. This makes req.ip and req.protocol (HTTPS detection) correct, which
@@ -63,6 +72,7 @@ export const envValidationSchema = Joi.object({
   // Request traffic uses the pooled endpoint (PgBouncer / Neon / Supabase
   // pooler). Migrations use DIRECT_DATABASE_URL from the Prisma config only.
   DATABASE_URL: Joi.string().uri().required(),
+  // One of these URL names is required in production by the custom validator.
   DIRECT_DATABASE_URL: Joi.string().uri().allow('').optional(),
   // Accept the historic Vercel variable spelling while deployments migrate to
   // the canonical DIRECT_DATABASE_URL name.
@@ -85,6 +95,11 @@ export const envValidationSchema = Joi.object({
       // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
       then: Joi.string().valid(PRODUCTION_GOOGLE_CALLBACK_URL),
     }),
+  // Optional secondary provider. Set all three together or leave all empty;
+  // an incomplete set is rejected in the custom validation below.
+  FIGMA_CLIENT_ID: Joi.string().allow('').optional(),
+  FIGMA_CLIENT_SECRET: Joi.string().allow('').optional(),
+  FIGMA_CALLBACK_URL: Joi.string().uri().allow('').optional(),
   REFRESH_TOKEN_SECRET: Joi.string().min(32).required(),
 
   // Cross-subdomain hint cookie for the SPA. Defaults to the anviklabs.site
@@ -117,6 +132,11 @@ export const envValidationSchema = Joi.object({
   // Daily server-side export quota per user. Minute-level export throttling is
   // handled by the shared 'design-system-export' throttler policy.
   EXPORT_DAILY_QUOTA: Joi.number().integer().min(1).max(10_000).default(50),
+
+  // Maximum lifetime for scoped MCP personal access tokens. Clients may request
+  // a shorter lifetime, but never a longer one.
+  MCP_TOKEN_TTL_DAYS: Joi.number().integer().min(1).max(365).default(90),
+  MCP_PUBLIC_URL: Joi.string().uri().optional(),
 
   // Required by the Vercel Cron cleanup endpoint in production.
   // oxlint-disable-next-line unicorn/no-thenable -- Joi conditional schema, not a promise
@@ -182,6 +202,16 @@ export const envValidationSchema = Joi.object({
         });
       }
 
+      if (
+        typeof value['FIGMA_CALLBACK_URL'] === 'string' &&
+        value['FIGMA_CALLBACK_URL'] !== '' &&
+        value['FIGMA_CALLBACK_URL'] !== PRODUCTION_FIGMA_CALLBACK_URL
+      ) {
+        return helpers.message({
+          custom: `FIGMA_CALLBACK_URL must be ${PRODUCTION_FIGMA_CALLBACK_URL} in production`,
+        });
+      }
+
       for (const key of SIGNING_SECRET_KEYS) {
         const secret = value[key];
         // Length and type are enforced above; this only catches values that
@@ -190,6 +220,32 @@ export const envValidationSchema = Joi.object({
           return helpers.message({ custom: `${key} must not be a placeholder or default value in production` });
         }
       }
+    }
+
+    const configuredUpstashKeys = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'].filter(
+      (key) => {
+        const current = value[key];
+        return typeof current === 'string' && current !== '';
+      },
+    );
+    if (configuredUpstashKeys.length === 1) {
+      return helpers.message({
+        custom:
+          'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be configured together, or both left empty',
+      });
+    }
+
+    const configuredFigmaKeys = FIGMA_ENV_KEYS.filter((key) => {
+      const current = value[key];
+      return typeof current === 'string' && current !== '';
+    });
+    if (
+      configuredFigmaKeys.length !== 0 &&
+      configuredFigmaKeys.length !== FIGMA_ENV_KEYS.length
+    ) {
+      return helpers.message({
+        custom: `${FIGMA_ENV_KEYS.join(', ')} must be set together, or all left empty to disable Figma login`,
+      });
     }
 
     const presentSecrets = SIGNING_SECRET_KEYS.flatMap((key) => {

@@ -1,9 +1,11 @@
 # Auth API — final implementation record
 
-Google OAuth is the only login/signup mechanism. Former product modules,
-content, seed/import scripts, email delivery, and object storage remain removed.
-Authenticated design-system persistence and public sharing were added later as
-a separate, strictly scoped API surface.
+Google OAuth is the primary login/signup mechanism. Figma OAuth is an optional
+secondary provider (`current_user:read` scope only) that can create and link
+non-admin accounts. Former product modules, content, seed/import scripts, email
+delivery, and object storage remain removed. Authenticated design-system
+persistence and public sharing were added later as a separate, strictly scoped
+API surface.
 
 ## Kept routes
 
@@ -14,6 +16,8 @@ a separate, strictly scoped API surface.
 | GET | `/health/ready` | Database readiness check |
 | GET | `/auth/google` | Start Google OAuth |
 | GET | `/auth/google/callback` | Complete Google OAuth |
+| GET | `/auth/figma` | Start Figma OAuth (when configured) |
+| GET | `/auth/figma/callback` | Complete Figma OAuth |
 | POST | `/auth/refresh` | Rotate the refresh cookie and issue an access token |
 | POST | `/auth/logout` | Revoke the current refresh session |
 | POST | `/auth/logout-all` | Revoke all refresh sessions |
@@ -60,6 +64,15 @@ There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
 - Login requires Google to report `email_verified: true`.
 - Production requires `GOOGLE_CALLBACK_URL` to equal
   `https://auth.anviklabs.site/auth/google/callback` exactly.
+- Figma is optional. When `FIGMA_CLIENT_ID`, `FIGMA_CLIENT_SECRET`, and
+  `FIGMA_CALLBACK_URL` are all set, login works through the same signed state
+  cookie with S256 PKCE. Production requires the callback to equal
+  `https://auth.anviklabs.site/auth/figma/callback` exactly; setting only some of
+  the three variables fails startup.
+- Figma accounts are matched by the stable Figma user id and, for first-time
+  logins, linked to an existing account with the same email. Figma has no
+  `email_verified` claim, so the only email-based linking is to an existing
+  account; Figma accounts are never ADMIN-eligible.
 
 ### Tokens and authorization
 
@@ -76,14 +89,16 @@ There is no email/password register endpoint, no MFA/TOTP, and no waitlist.
   values and repeated-character fillers are rejected.
 - The ADMIN role is stored in the database. On the first successful admin login,
   the Google `sub` is pinned in `adminGoogleId`; later logins must present the
-  same subject. Mismatches are rejected and audited.
+  same subject. Mismatches are rejected and audited. A Figma login is rejected
+  for any ADMIN account, so the Google pin remains authoritative.
 - The global `RolesGuard` audits admin route decisions. The global
   `ValidationPipe` uses `whitelist`, `forbidNonWhitelisted`, and `transform`.
   `/users/me` returns `UserProfileDto`, never the raw Prisma record.
 
 ### Rate limits and caching
 
-- Shared Upstash Redis backs all throttler counters.
+- Optional Upstash Redis shares throttler counters across instances. Without it,
+  throttling falls back to per-instance memory and is not globally coordinated.
 - `/auth/*` is limited to 10/min, `/auth/refresh` to 30/min,
   `/health/ready` to 10/min, and everything else to 100/min.
 - `/health/live` is exempt from throttling so liveness never depends on Redis or

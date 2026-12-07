@@ -1,8 +1,10 @@
 # Designer's Room — Auth API
 
 NestJS 12 + Prisma 7 + PostgreSQL 17 REST API. This service is intentionally
-limited to Google OAuth login/signup, refresh/logout, user profiles, health
-checks, and scheduled audit/token cleanup.
+provides Google OAuth login/signup (plus optional Figma OAuth), refresh/logout,
+user profiles, color-system APIs and exports, a scoped read/write MCP endpoint,
+health checks, and scheduled audit/token cleanup. See [MCP setup](docs/mcp.md) for
+AI client configuration.
 
 ## Prerequisites
 
@@ -32,6 +34,7 @@ before that account logs in. There is no seed script and no default password.
 npm ci
 cp .env.example .env
 # Set DATABASE_URL, DIRECT_DATABASE_URL, Google credentials and all four secrets.
+# Optionally set the three FIGMA_* values to enable Figma login.
 npx prisma migrate deploy --config prisma7.config.ts
 npm run prisma:generate
 npm run start:dev
@@ -54,6 +57,9 @@ npm run start:dev
 | `GOOGLE_CLIENT_ID` | ✅ | Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | ✅ | Google OAuth client secret |
 | `GOOGLE_CALLBACK_URL` | ✅ | Production must be `https://auth.anviklabs.site/auth/google/callback` |
+| `FIGMA_CLIENT_ID` | – | Figma OAuth client ID (set all three Figma values to enable Figma login) |
+| `FIGMA_CLIENT_SECRET` | – | Figma OAuth client secret |
+| `FIGMA_CALLBACK_URL` | – | Production must be `https://auth.anviklabs.site/auth/figma/callback` |
 | `ADMIN_EMAIL` | ✅ | Google account email to grant ADMIN role; the Google `sub` is pinned on first login |
 | `AUDIT_RETENTION_DAYS` | – | Audit log retention for scheduled cleanup (default `365` days) |
 | `PORT` | – | HTTP port (default `3000`) |

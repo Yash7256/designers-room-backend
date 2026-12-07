@@ -12,7 +12,11 @@ export interface DesignSystemRecord {
   forkedFromId: string | null;
   createdAt: Date;
   updatedAt: Date;
+  revision: number;
+  lastEditedBy: string | null;
   latestVersionNo?: number;
+  viewCount?: number;
+  author?: { id: string; name: string };
 }
 
 export class DesignSystemDto {
@@ -44,6 +48,14 @@ export class DesignSystemDto {
   @Expose()
   latestVersionNo!: number;
 
+  @ApiProperty({ description: 'Monotonic content revision used for optimistic concurrency.' })
+  @Expose()
+  revision!: number;
+
+  @ApiProperty({ nullable: true, enum: ['web', 'mcp'] })
+  @Expose()
+  lastEditedBy!: string | null;
+
   @ApiProperty()
   @Expose()
   createdAt!: Date;
@@ -61,8 +73,62 @@ export class DesignSystemDto {
     dto.slug = record.slug;
     dto.forkedFromId = record.forkedFromId;
     dto.latestVersionNo = latestVersionNo;
+    dto.revision = record.revision;
+    dto.lastEditedBy = record.lastEditedBy;
     dto.createdAt = record.createdAt;
     dto.updatedAt = record.updatedAt;
+    return dto;
+  }
+}
+
+export interface DesignSystemMeta {
+  id: string;
+  name: string;
+  slug: string;
+  visibility: string;
+  revision: number;
+  lastEditedBy: string | null;
+  updatedAt: Date;
+}
+
+export class DesignSystemMetaDto {
+  @ApiProperty()
+  @Expose()
+  id!: string;
+
+  @ApiProperty()
+  @Expose()
+  name!: string;
+
+  @ApiProperty()
+  @Expose()
+  slug!: string;
+
+  @ApiProperty({ enum: ['private', 'public', 'unlisted'] })
+  @Expose()
+  visibility!: ApiVisibility;
+
+  @ApiProperty()
+  @Expose()
+  revision!: number;
+
+  @ApiProperty({ nullable: true, enum: ['web', 'mcp'] })
+  @Expose()
+  lastEditedBy!: string | null;
+
+  @ApiProperty()
+  @Expose()
+  updatedAt!: Date;
+
+  static from(meta: DesignSystemMeta): DesignSystemMetaDto {
+    const dto = new DesignSystemMetaDto();
+    dto.id = meta.id;
+    dto.name = meta.name;
+    dto.slug = meta.slug;
+    dto.visibility = meta.visibility.toLowerCase() as ApiVisibility;
+    dto.revision = meta.revision;
+    dto.lastEditedBy = meta.lastEditedBy;
+    dto.updatedAt = meta.updatedAt;
     return dto;
   }
 }

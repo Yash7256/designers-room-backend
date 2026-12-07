@@ -18,10 +18,20 @@ enum DesignSystemVisibility {
   UNLISTED
 }
 
+enum DesignSystemReviewStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  CHANGES_REQUESTED
+}
+
 model User {
   id                String    @id @default(cuid())
   email             String    @unique
   googleId          String?   @unique
+  // Figma OAuth user id. Figma is a secondary login provider: it can create
+  // accounts and link to an existing email, but ADMIN accounts must use Google.
+  figmaId           String?   @unique
   // Google `sub` pinned on the first ADMIN login. Email is only used to
   // bootstrap the pin; later logins must present this exact subject.
   adminGoogleId     String?   @unique
@@ -35,6 +45,15 @@ model User {
   auditLogs     AuditLog[]
   designSystems DesignSystem[]
   exportLogs    ExportLog[]
+  likes         DesignSystemLike[]
+  reviewComments DesignSystemComment[]
+  // Users who follow this user.
+  followers     UserFollow[]       @relation("UserFollowedBy")
+  // Users this user follows.
+  following     UserFollow[]       @relation("UserFollows")
+  mcpTokens     McpToken[]
+  mcpOAuthCodes McpOAuthCode[]
+  mcpOAuthGrants McpOAuthGrant[]
 }
 
 model RefreshToken {
@@ -86,11 +105,20 @@ model DesignSystem {
   forkedFromId String?
   forkedFrom   DesignSystem?          @relation("DesignSystemForks", fields: [forkedFromId], references: [id], onDelete: SetNull)
   forks        DesignSystem[]         @relation("DesignSystemForks")
+  // Total public page opens. Incremented by the share view endpoint.
+  viewCount    Int                    @default(0)
+  // Monotonic content revision. Bumped by every web/MCP write and used as the
+  // optimistic-concurrency token and the live-sync change signal.
+  revision     Int                    @default(1)
+  // Source of the last content write: "web" or "mcp". Null for rows created
+  // before this column existed.
+  lastEditedBy String?
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
 
   versions   DesignSystemVersion[]
   exportLogs ExportLog[]
+  likes      DesignSystemLike[]
 
   @@index([userId, updatedAt])
   @@index([visibility, slug])
@@ -98,15 +126,31 @@ model DesignSystem {
 }
 
 model DesignSystemVersion {
-  id        String       @id @default(cuid())
-  systemId  String
-  system    DesignSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
-  versionNo Int
-  config    Json
-  createdAt DateTime     @default(now())
+  id           String                    @id @default(cuid())
+  systemId     String
+  system       DesignSystem              @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  versionNo    Int
+  name         String                    @default("Version")
+  reviewStatus DesignSystemReviewStatus  @default(DRAFT)
+  config       Json
+  createdAt    DateTime                  @default(now())
+  comments     DesignSystemComment[]
 
   @@unique([systemId, versionNo])
   @@index([systemId, createdAt])
+}
+
+model DesignSystemComment {
+  id        String              @id @default(cuid())
+  versionId String
+  version   DesignSystemVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String              @db.VarChar(2000)
+  createdAt DateTime            @default(now())
+
+  @@index([versionId, createdAt])
+  @@index([authorId, createdAt])
 }
 
 model Preset {
@@ -130,4 +174,99 @@ model ExportLog {
 
   @@index([userId, createdAt])
   @@index([systemId])
+}
+
+model DesignSystemLike {
+  id        String       @id @default(cuid())
+  systemId  String
+  system    DesignSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+
+  @@unique([systemId, userId])
+  @@index([systemId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model UserFollow {
+  id          String   @id @default(cuid())
+  followerId  String
+  follower    User     @relation("UserFollows", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String
+  following   User     @relation("UserFollowedBy", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  @@unique([followerId, followingId])
+  @@index([followingId, createdAt])
+  @@index([followerId, createdAt])
+}
+
+model McpToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  tokenHash   String    @unique
+  tokenPrefix String
+  scopes      String[]  @default(["read", "write"])
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, revokedAt])
+}
+
+model McpOAuthClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  codes  McpOAuthCode[]
+  grants McpOAuthGrant[]
+}
+
+model McpOAuthCode {
+  id                  String   @id @default(cuid())
+  codeHash            String   @unique
+  clientId            String
+  client              McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId              String
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redirectUri         String
+  scopes              String[]
+  codeChallenge       String
+  codeChallengeMethod String
+  resource            String
+  expiresAt           DateTime
+  usedAt              DateTime?
+  createdAt           DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+model McpOAuthGrant {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId          String
+  client            McpOAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  scopes            String[]
+  accessTokenHash   String   @unique
+  refreshTokenHash  String   @unique
+  accessExpiresAt   DateTime
+  refreshExpiresAt  DateTime
+  revokedAt         DateTime?
+  createdAt         DateTime @default(now())
+  lastUsedAt        DateTime?
+
+  @@index([userId, createdAt])
+  @@index([clientId, revokedAt])
+  @@index([accessExpiresAt])
+  @@index([refreshExpiresAt])
 }

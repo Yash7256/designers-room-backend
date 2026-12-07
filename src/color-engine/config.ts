@@ -163,6 +163,20 @@ export function validateConfig(value: unknown): ConfigValidationResult {
   if (value['extensions'] !== undefined && !isObject(value['extensions'])) {
     errors.push('extensions must be an object when present');
   }
+  const extensions = isObject(value['extensions']) ? value['extensions'] : undefined;
+  if (extensions?.['themeOverrides'] !== undefined) {
+    const themeOverrides = extensions['themeOverrides'];
+    if (!isObject(themeOverrides)) errors.push('extensions.themeOverrides must be an object');
+    else for (const [theme, overrides] of Object.entries(themeOverrides)) {
+      if (theme !== 'light' && theme !== 'dark') errors.push(`unknown theme override mode: ${theme}`);
+      if (!isObject(overrides)) { errors.push(`themeOverrides.${theme} must be an object`); continue; }
+      if (Object.keys(overrides).length > MAX_OVERRIDES) errors.push(`themeOverrides.${theme} has too many tokens`);
+      for (const [key, color] of Object.entries(overrides)) {
+        if (!OVERRIDE_KEY_PATTERN.test(key)) errors.push(`invalid ${theme} theme override key: ${key}`);
+        if (!isHex(color)) errors.push(`theme override ${theme}.${key} must be a hex color`);
+      }
+    }
+  }
 
   if (errors.length > 0) return { valid: false, errors };
 

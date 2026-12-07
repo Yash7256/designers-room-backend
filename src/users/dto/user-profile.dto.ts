@@ -4,7 +4,8 @@ import type { UserProfile } from '../users.repository.js';
 
 /**
  * Explicit response shape for `/users/me`. Internal columns such as
- * `googleId`, `adminGoogleId`, and `sessionsRevokedAt` are never serialized.
+ * `googleId`, `figmaId`, `adminGoogleId`, and `sessionsRevokedAt` are never
+ * serialized.
  */
 export class UserProfileDto {
   @ApiProperty()
