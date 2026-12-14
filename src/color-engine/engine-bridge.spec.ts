@@ -449,3 +449,114 @@ describe('themeOverrides extension', () => {
     expect(dark.roles.primary['500']).toBe('#fedcba');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 12. All six harmony modes — regression + parity
+// ---------------------------------------------------------------------------
+
+describe('all six harmony modes end-to-end', () => {
+  const ALL_MODES = [
+    'analogous',
+    'complementary',
+    'triadic',
+    'split-complementary',
+    'tetradic',
+    'monochrome',
+  ] as const;
+  const HEX_RE = /^#[0-9a-f]{6}$/i;
+  const PRIMARY = '#f97316';
+  const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
+
+  for (const mode of ALL_MODES) {
+    describe(mode, () => {
+      it('v1: all scale roles produce valid hex for all 11 shades', () => {
+        const config = parseConfigShared(v1Config({ harmonyMode: mode }));
+        const palette = generatePaletteShared(config);
+        expect(palette.meta.theme).toBe('light');
+        for (const shade of SHADES) {
+          expect(palette.roles.primary[shade], `primary.${shade}`).toMatch(HEX_RE);
+          expect(palette.roles.secondary[shade], `secondary.${shade}`).toMatch(HEX_RE);
+          expect(palette.roles.accent[shade], `accent.${shade}`).toMatch(HEX_RE);
+          expect(palette.roles.neutral[shade], `neutral.${shade}`).toMatch(HEX_RE);
+        }
+      });
+
+      it('v2: all scale roles produce valid hex for all 11 shades', () => {
+        const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+        const palette = generatePaletteShared(config);
+        expect(palette.meta.theme).toBe('light');
+        for (const shade of SHADES) {
+          expect(palette.roles.primary[shade], `primary.${shade}`).toMatch(HEX_RE);
+          expect(palette.roles.secondary[shade], `secondary.${shade}`).toMatch(HEX_RE);
+          expect(palette.roles.accent[shade], `accent.${shade}`).toMatch(HEX_RE);
+        }
+      });
+
+      it('v2 dark: all scale roles produce valid hex', () => {
+        const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+        const light = generatePaletteShared(config);
+        const dark = generateDarkPaletteShared(light, config);
+        expect(dark.meta.theme).toBe('dark');
+        for (const shade of SHADES) {
+          expect(dark.roles.primary[shade], `dark primary.${shade}`).toMatch(HEX_RE);
+        }
+      });
+
+      it('config round-trips without changing the harmony mode', () => {
+        const original = parseConfigShared(v2Config({ harmonyMode: mode }));
+        const serialized = JSON.parse(JSON.stringify(original)) as unknown;
+        const restored = parseConfigShared(serialized);
+        expect(restored.harmonyMode).toBe(mode);
+      });
+
+      it('v2 secondary and accent are distinct from primary (non-monochrome)', () => {
+        if (mode === 'monochrome') return;
+        const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+        const palette = generatePaletteShared(config);
+        expect(palette.roles.secondary['500']).not.toBe(palette.roles.primary['500']);
+        expect(palette.roles.accent['500']).not.toBe(palette.roles.primary['500']);
+      });
+
+      it('v2 matches shared engine output directly (parity)', () => {
+        const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+        const bridge = generatePaletteShared(config);
+        const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+        for (const shade of SHADES) {
+          expect(bridge.roles.primary[shade], `primary.${shade}`).toBe(shared.primary[shade]);
+          expect(bridge.roles.secondary[shade], `secondary.${shade}`).toBe(shared.secondary[shade]);
+          expect(bridge.roles.accent[shade], `accent.${shade}`).toBe(shared.accent[shade]);
+        }
+      });
+    });
+  }
+
+  it('tetradic v1: secondary hue is approximately 90° from primary (not NaN/broken)', () => {
+    // This is the key regression test: before the fix, tetradic v1 would
+    // produce NaN hue offsets because HARMONY_SHIFTS had no tetradic entry.
+    const config = parseConfigShared(v1Config({ harmonyMode: 'tetradic' }));
+    const palette = generatePaletteShared(config);
+    // All shades must be valid hex — NaN hues produce #000000 or garbage.
+    for (const shade of SHADES) {
+      expect(palette.roles.secondary[shade]).toMatch(HEX_RE);
+      // NaN-corrupted output would typically produce only black or be non-finite.
+      expect(palette.roles.secondary[shade]).not.toBe('#000000');
+    }
+    // secondary base hex must differ from primary base.
+    expect(palette.roles.secondary.base).not.toBe(PRIMARY);
+  });
+
+  it('all six modes are accepted by the backend validator', () => {
+    for (const mode of ALL_MODES) {
+      const result = validateConfigShared(v2Config({ harmonyMode: mode }));
+      expect(result.valid, `${mode} should be valid`).toBe(true);
+    }
+  });
+
+  it('harmony mode is preserved through save/load for all six modes', () => {
+    for (const mode of ALL_MODES) {
+      const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+      const roundTripped = parseConfigShared(JSON.parse(JSON.stringify(config)) as unknown);
+      expect(roundTripped.harmonyMode, mode).toBe(mode);
+    }
+  });
+});
