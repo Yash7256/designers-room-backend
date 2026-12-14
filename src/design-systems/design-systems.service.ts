@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { nanoid } from 'nanoid';
 import { AuditService } from '../auth/audit.service.js';
-import { parseConfig } from '../color-engine/config.js';
+import { parseConfigShared } from '../color-engine/engine-bridge.js';
 import type { DesignSystemConfigV1 } from '../color-engine/types.js';
 import { SharedCacheService } from '../common/cache/shared-cache.service.js';
 import { SocialRepository } from '../social/social.repository.js';
@@ -72,7 +72,7 @@ export class DesignSystemsService {
     const record = await this.repository.create({
       userId,
       name: dto.name,
-      config: parseConfig(dto.config),
+      config: parseConfigShared(dto.config),
       visibility: dto.visibility ?? 'PRIVATE',
       slug: await this.uniqueSlug(),
       lastEditedBy: source,
@@ -184,7 +184,7 @@ export class DesignSystemsService {
         id,
         {
           ...(dto.name !== undefined ? { name: dto.name } : {}),
-          ...(dto.config !== undefined ? { config: parseConfig(dto.config) } : {}),
+          ...(dto.config !== undefined ? { config: parseConfigShared(dto.config) } : {}),
           ...(dto.visibility !== undefined ? { visibility: dto.visibility } : {}),
           lastEditedBy: source,
         },
@@ -237,7 +237,7 @@ export class DesignSystemsService {
       (source.visibility === 'PUBLIC' || source.visibility === 'UNLISTED' || source.userId === userId);
     if (!source || !canFork) throw new NotFoundException('Design system not found');
 
-    const config = parseConfig(source.config) as DesignSystemConfigV1;
+    const config = parseConfigShared(source.config) as DesignSystemConfigV1;
     const fallbackName = `${source.name} (fork)`.slice(0, 120);
     const record = await this.repository.create({
       userId,
@@ -257,7 +257,7 @@ export class DesignSystemsService {
 
   async resolveForExport(id: string, userId: string): Promise<{ record: DesignSystemRecord; config: DesignSystemConfigV1 }> {
     const record = await this.getOwned(id, userId);
-    return { record, config: parseConfig(record.config) };
+    return { record, config: parseConfigShared(record.config) };
   }
 
   /** Count an open of a shared public page. Anonymous visitors are allowed. */

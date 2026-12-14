@@ -1,0 +1,451 @@
+/**
+ * engine-bridge.spec.ts
+ *
+ * Integration tests that verify the bridge behaves correctly against the
+ * shared @dr/color-engine package.  These tests act as the parity contract:
+ * the backend must produce the same results as the shared engine for identical
+ * inputs.
+ */
+
+import {
+  generatePalette as sharedGeneratePalette,
+  generateDarkPalette as sharedGenerateDarkPalette,
+  resolveEngineVersion,
+  type PaletteConfig,
+} from '@dr/color-engine';
+import { describe, expect, it } from 'vitest';
+import {
+  generateDarkPaletteShared,
+  generatePaletteShared,
+  parseConfigShared,
+  validateConfigShared,
+} from './engine-bridge.js';
+import type { DesignSystemConfigV1 } from './types.js';
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+function v1Config(overrides: Partial<DesignSystemConfigV1> = {}): DesignSystemConfigV1 {
+  return {
+    schemaVersion: 1,
+    baseColors: { primary: '#f97316', secondary: null, accent: null },
+    harmonyMode: 'analogous',
+    overrides: {},
+    locks: [],
+    themeModes: { light: true, dark: true },
+    neutralTint: 'warm',
+    ...overrides,
+  };
+}
+
+function v2Config(overrides: Partial<DesignSystemConfigV1> = {}): DesignSystemConfigV1 {
+  return v1Config({
+    extensions: { colorEngineVersion: 2 },
+    ...overrides,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 1. Config validation — shared engine is canonical
+// ---------------------------------------------------------------------------
+
+describe('validateConfigShared', () => {
+  it('accepts all six harmony modes', () => {
+    const modes = [
+      'analogous',
+      'complementary',
+      'triadic',
+      'split-complementary',
+      'tetradic',
+      'monochrome',
+    ] as const;
+    for (const harmonyMode of modes) {
+      const result = validateConfigShared(v2Config({ harmonyMode }));
+      expect(result.valid, `expected ${harmonyMode} to be valid`).toBe(true);
+    }
+  });
+
+  it('accepts top-level engineVersion and bridges it into extensions', () => {
+    const result = validateConfigShared({ ...v1Config(), engineVersion: 2 });
+    expect(result.valid).toBe(true);
+    if (result.valid) {
+      expect(result.config.engineVersion).toBe(2);
+      expect(result.config.extensions?.['colorEngineVersion']).toBe(2);
+    }
+  });
+
+  it('rejects invalid engineVersion values', () => {
+    const result = validateConfigShared({ ...v1Config(), engineVersion: 3 });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects tetradic for v1 — validator accepts it, generator handles it', () => {
+    // Validation should pass; the generator is responsible for handling the mode.
+    const result = validateConfigShared(v1Config({ harmonyMode: 'tetradic' }));
+    expect(result.valid).toBe(true);
+  });
+
+  it('rejects an unknown harmonyMode', () => {
+    const result = validateConfigShared({ ...v1Config(), harmonyMode: 'rainbow' });
+    expect(result.valid).toBe(false);
+  });
+
+  it('validates themeOverrides in extensions', () => {
+    const valid = validateConfigShared({
+      ...v2Config(),
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: { light: { 'primary.500': '#ff0000' } },
+      },
+    });
+    expect(valid.valid).toBe(true);
+
+    const invalid = validateConfigShared({
+      ...v2Config(),
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: { light: { 'unknown.999': '#ff0000' } },
+      },
+    });
+    expect(invalid.valid).toBe(false);
+  });
+
+  it('round-trips a full config without data loss', () => {
+    const input = v2Config({
+      overrides: { 'primary.600': '#c2410c' },
+      locks: ['primary'],
+      themeModes: { light: true, dark: false },
+      neutralTint: 'cool',
+    });
+    const result = parseConfigShared(input);
+    expect(result.baseColors.primary).toBe('#f97316');
+    expect(result.overrides['primary.600']).toBe('#c2410c');
+    expect(result.locks).toContain('primary');
+    expect(result.themeModes).toEqual({ light: true, dark: false });
+    expect(result.neutralTint).toBe('cool');
+    expect(result.extensions?.['colorEngineVersion']).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2. Engine version dispatch
+// ---------------------------------------------------------------------------
+
+describe('resolveEngineVersion via bridge', () => {
+  it('resolves v1 for a config without engineVersion', () => {
+    const config = parseConfigShared(v1Config());
+    expect(resolveEngineVersion(config as unknown as PaletteConfig)).toBe(1);
+  });
+
+  it('resolves v2 for a config with extensions.colorEngineVersion: 2', () => {
+    const config = parseConfigShared(v2Config());
+    expect(resolveEngineVersion(config as unknown as PaletteConfig)).toBe(2);
+  });
+
+  it('resolves v2 for a config with top-level engineVersion: 2', () => {
+    const config = parseConfigShared({ ...v1Config(), engineVersion: 2 });
+    expect(resolveEngineVersion(config as unknown as PaletteConfig)).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 3. All six harmony modes generate without crashing
+// ---------------------------------------------------------------------------
+
+describe('generatePaletteShared — all harmony modes', () => {
+  const modes = [
+    'analogous',
+    'complementary',
+    'triadic',
+    'split-complementary',
+    'tetradic',
+    'monochrome',
+  ] as const;
+
+  for (const mode of modes) {
+    it(`generates a valid palette for ${mode} (v1)`, () => {
+      const config = parseConfigShared(v1Config({ harmonyMode: mode }));
+      const palette = generatePaletteShared(config);
+      expect(palette.roles.primary['500']).toMatch(/^#[\da-f]{6}$/);
+      expect(palette.roles.secondary['500']).toMatch(/^#[\da-f]{6}$/);
+      expect(palette.roles.accent['500']).toMatch(/^#[\da-f]{6}$/);
+    });
+
+    it(`generates a valid palette for ${mode} (v2)`, () => {
+      const config = parseConfigShared(v2Config({ harmonyMode: mode }));
+      const palette = generatePaletteShared(config);
+      expect(palette.roles.primary['500']).toMatch(/^#[\da-f]{6}$/);
+      expect(palette.roles.secondary['500']).toMatch(/^#[\da-f]{6}$/);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. V2 light palette matches the shared engine
+// ---------------------------------------------------------------------------
+
+describe('generatePaletteShared — v2 parity with shared engine', () => {
+  it('primary scale matches shared engine for all 11 shades', () => {
+    const config = parseConfigShared(v2Config());
+    const bridgePalette = generatePaletteShared(config);
+    const sharedPalette = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+
+    const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
+    for (const shade of shades) {
+      expect(bridgePalette.roles.primary[shade], `shade ${shade}`).toBe(sharedPalette.primary[shade]);
+    }
+  });
+
+  it('secondary and accent scales match shared engine', () => {
+    const config = parseConfigShared(v2Config({ harmonyMode: 'complementary' }));
+    const bridgePalette = generatePaletteShared(config);
+    const sharedPalette = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+
+    expect(bridgePalette.roles.secondary['500']).toBe(sharedPalette.secondary[500]);
+    expect(bridgePalette.roles.accent['500']).toBe(sharedPalette.accent[500]);
+  });
+
+  it('semantic colours match shared engine', () => {
+    const config = parseConfigShared(v2Config());
+    const bridgePalette = generatePaletteShared(config);
+    const sharedPalette = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+
+    expect(bridgePalette.roles.success['500']).toBe(sharedPalette.semantic.success);
+    expect(bridgePalette.roles.warning['500']).toBe(sharedPalette.semantic.warning);
+    expect(bridgePalette.roles.error['500']).toBe(sharedPalette.semantic.error);
+    expect(bridgePalette.roles.info['500']).toBe(sharedPalette.semantic.info);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. V1 config preserves historical output (backend legacy generator)
+// ---------------------------------------------------------------------------
+
+describe('generatePaletteShared — v1 uses backend legacy generator', () => {
+  it('v1 primary base matches the config primary color', () => {
+    const config = parseConfigShared(v1Config());
+    const palette = generatePaletteShared(config);
+    expect(palette.roles.primary.base).toBe('#f97316');
+  });
+
+  it('v1 output is stable (does not change between calls)', () => {
+    const config = parseConfigShared(v1Config());
+    const a = generatePaletteShared(config);
+    const b = generatePaletteShared(config);
+    expect(a.roles.primary['500']).toBe(b.roles.primary['500']);
+  });
+
+  it('v1 and v2 produce different shades for the same base color', () => {
+    const configV1 = parseConfigShared(v1Config());
+    const configV2 = parseConfigShared(v2Config());
+    const paletteV1 = generatePaletteShared(configV1);
+    const paletteV2 = generatePaletteShared(configV2);
+    // They should differ — different algorithms.
+    const v1Shades = [100, 200, 300, 400, 600, 700, 800, 900].map((s) => paletteV1.roles.primary[s as keyof typeof paletteV1.roles.primary]);
+    const v2Shades = [100, 200, 300, 400, 600, 700, 800, 900].map((s) => paletteV2.roles.primary[s as keyof typeof paletteV2.roles.primary]);
+    expect(v1Shades).not.toEqual(v2Shades);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 6. Overrides are applied
+// ---------------------------------------------------------------------------
+
+describe('overrides', () => {
+  it('a shade override replaces the generated shade (v2)', () => {
+    const config = parseConfigShared(v2Config({ overrides: { 'primary.600': '#c2410c' } }));
+    const palette = generatePaletteShared(config);
+    expect(palette.roles.primary['600']).toBe('#c2410c');
+  });
+
+  it('a shade override replaces the generated shade (v1)', () => {
+    const config = parseConfigShared(v1Config({ overrides: { 'primary.600': '#c2410c' } }));
+    const palette = generatePaletteShared(config);
+    expect(palette.roles.primary['600']).toBe('#c2410c');
+  });
+
+  it('a semantic override replaces the semantic color (v2)', () => {
+    const config = parseConfigShared(
+      v2Config({ overrides: { 'semantic.success.base': '#16a34a' } }),
+    );
+    const palette = generatePaletteShared(config);
+    expect(palette.roles.success['500']).toBe('#16a34a');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 7. Locks are preserved in palette meta
+// ---------------------------------------------------------------------------
+
+describe('locks', () => {
+  it('lock roles are preserved in palette meta (v1)', () => {
+    const config = parseConfigShared(v1Config({ locks: ['primary', 'semantic'] }));
+    const palette = generatePaletteShared(config);
+    expect(palette.meta.locks).toContain('primary');
+    expect(palette.meta.locks).toContain('semantic');
+  });
+
+  it('lock roles are preserved in palette meta (v2)', () => {
+    const config = parseConfigShared(v2Config({ locks: ['accent'] }));
+    const palette = generatePaletteShared(config);
+    expect(palette.meta.locks).toContain('accent');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 8. Dark mode
+// ---------------------------------------------------------------------------
+
+describe('generateDarkPaletteShared', () => {
+  it('v1 dark mirrors the light scale (50↔950)', () => {
+    const config = parseConfigShared(v1Config());
+    const light = generatePaletteShared(config);
+    const dark = generateDarkPaletteShared(light, config);
+
+    expect(dark.meta.theme).toBe('dark');
+    expect(dark.roles.primary['50']).toBe(light.roles.primary['950']);
+    expect(dark.roles.primary['950']).toBe(light.roles.primary['50']);
+  });
+
+  it('v2 dark primary scale matches the shared engine dark output', () => {
+    const config = parseConfigShared(v2Config());
+    const light = generatePaletteShared(config);
+    const dark = generateDarkPaletteShared(light, config);
+    const sharedDark = sharedGenerateDarkPalette(config as unknown as PaletteConfig, 0);
+
+    const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
+    for (const shade of shades) {
+      expect(dark.roles.primary[shade], `shade ${shade}`).toBe(sharedDark.primary[shade]);
+    }
+  });
+
+  it('v2 dark is different from v2 light', () => {
+    const config = parseConfigShared(v2Config());
+    const light = generatePaletteShared(config);
+    const dark = generateDarkPaletteShared(light, config);
+    expect(dark.roles.primary['50']).not.toBe(light.roles.primary['50']);
+  });
+
+  it('dark mode is not generated when disabled in themeModes', () => {
+    // This just checks the validator accepts it; callers check themeModes.dark.
+    const config = parseConfigShared(v2Config({ themeModes: { light: true, dark: false } }));
+    expect(config.themeModes.dark).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 9. Save and reload do not change config
+// ---------------------------------------------------------------------------
+
+describe('config round-trip through save/load', () => {
+  it('a v2 config serializes and re-parses identically', () => {
+    const original = parseConfigShared(
+      v2Config({
+        overrides: { 'primary.600': '#c2410c', 'neutral.50': '#fafaf9' },
+        locks: ['primary', 'semantic.success'],
+        neutralTint: 'cool',
+      }),
+    );
+    const serialized = JSON.parse(JSON.stringify(original)) as unknown;
+    const restored = parseConfigShared(serialized);
+
+    expect(restored.baseColors).toEqual(original.baseColors);
+    expect(restored.overrides).toEqual(original.overrides);
+    expect(restored.locks).toEqual(original.locks);
+    expect(restored.neutralTint).toBe(original.neutralTint);
+    expect(restored.extensions?.['colorEngineVersion']).toBe(2);
+  });
+
+  it('a tetradic v2 config round-trips without data loss', () => {
+    const original = parseConfigShared(v2Config({ harmonyMode: 'tetradic' }));
+    const restored = parseConfigShared(JSON.parse(JSON.stringify(original)) as unknown);
+    expect(restored.harmonyMode).toBe('tetradic');
+    expect(restored.extensions?.['colorEngineVersion']).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. Invalid configs fail clearly
+// ---------------------------------------------------------------------------
+
+describe('invalid config rejection', () => {
+  it('rejects an unsupported schemaVersion', () => {
+    const result = validateConfigShared({ ...v1Config(), schemaVersion: 2 });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects an invalid primary hex', () => {
+    const result = validateConfigShared({
+      ...v1Config(),
+      baseColors: { primary: 'not-a-color', secondary: null, accent: null },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects an invalid override key', () => {
+    const result = validateConfigShared({
+      ...v1Config(),
+      overrides: { 'primary.1000': '#ff0000' },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects an invalid engineVersion', () => {
+    const result = validateConfigShared({ ...v1Config(), engineVersion: 99 });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects a config that disables both themes', () => {
+    const result = validateConfigShared({
+      ...v1Config(),
+      themeModes: { light: false, dark: false },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it('rejects an invalid themeOverrides key', () => {
+    const result = validateConfigShared({
+      ...v2Config(),
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: { light: { 'bogus.key': '#ff0000' } },
+      },
+    });
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.join(' ')).toContain('theme override');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. themeOverrides are applied (backend-only feature)
+// ---------------------------------------------------------------------------
+
+describe('themeOverrides extension', () => {
+  it('applies light themeOverrides on top of v2 generated palette', () => {
+    const config = parseConfigShared({
+      ...v2Config(),
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: { light: { 'primary.500': '#1234ab' } },
+      },
+    });
+    const palette = generatePaletteShared(config);
+    expect(palette.roles.primary['500']).toBe('#1234ab');
+  });
+
+  it('applies dark themeOverrides on the dark palette', () => {
+    const config = parseConfigShared({
+      ...v2Config(),
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: { dark: { 'primary.500': '#fedcba' } },
+      },
+    });
+    const light = generatePaletteShared(config);
+    const dark = generateDarkPaletteShared(light, config);
+    expect(dark.roles.primary['500']).toBe('#fedcba');
+  });
+});

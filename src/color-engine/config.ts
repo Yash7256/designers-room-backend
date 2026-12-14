@@ -74,6 +74,7 @@ export function validateConfig(value: unknown): ConfigValidationResult {
 
   const allowedKeys = new Set([
     'schemaVersion',
+    'engineVersion',
     'baseColors',
     'harmonyMode',
     'overrides',
@@ -87,6 +88,14 @@ export function validateConfig(value: unknown): ConfigValidationResult {
   }
 
   if (value['schemaVersion'] !== 1) errors.push('schemaVersion must be 1');
+
+  if (
+    value['engineVersion'] !== undefined &&
+    value['engineVersion'] !== 1 &&
+    value['engineVersion'] !== 2
+  ) {
+    errors.push('engineVersion must be 1 or 2');
+  }
 
   const baseColors = value['baseColors'];
   if (!isObject(baseColors)) {
@@ -186,11 +195,28 @@ export function validateConfig(value: unknown): ConfigValidationResult {
     ? (JSON.parse(JSON.stringify(value['extensions'])) as Record<string, unknown>)
     : undefined;
 
+  // Normalise engineVersion: accept it at top level (frontend sends it in
+  // extensions.colorEngineVersion, but accept both paths). Store it in
+  // extensions.colorEngineVersion so the existing read path is unchanged.
+  const topLevelVersion = value['engineVersion'] === 1 || value['engineVersion'] === 2
+    ? (value['engineVersion'] as 1 | 2)
+    : undefined;
+  const extVersion = isObject(value['extensions']) &&
+    (value['extensions']['colorEngineVersion'] === 1 || value['extensions']['colorEngineVersion'] === 2)
+    ? (value['extensions']['colorEngineVersion'] as 1 | 2)
+    : undefined;
+  const resolvedVersion: 1 | 2 | undefined = topLevelVersion ?? extVersion;
+
+  const normalizedExtensions: Record<string, unknown> | undefined = resolvedVersion !== undefined
+    ? { ...(clonedExtensions ?? {}), colorEngineVersion: resolvedVersion }
+    : clonedExtensions;
+
   return {
     valid: true,
     errors: [],
     config: {
       schemaVersion: 1,
+      ...(resolvedVersion !== undefined ? { engineVersion: resolvedVersion } : {}),
       baseColors: {
         primary: normalizeHex(base['primary']!),
         secondary: base['secondary'] ? normalizeHex(base['secondary']) : null,
@@ -203,7 +229,7 @@ export function validateConfig(value: unknown): ConfigValidationResult {
       locks: [...(locks as ConfigLockRole[])],
       themeModes: { light: modes['light']!, dark: modes['dark']! },
       neutralTint: value['neutralTint'] as NeutralTint,
-      ...(clonedExtensions ? { extensions: clonedExtensions } : {}),
+      ...(normalizedExtensions ? { extensions: normalizedExtensions } : {}),
     },
   };
 }

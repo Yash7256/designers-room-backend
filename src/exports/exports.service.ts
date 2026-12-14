@@ -1,8 +1,7 @@
 import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuditService } from '../auth/audit.service.js';
-import { generatePalette } from '../color-engine/color-engine.js';
-import { parseConfig } from '../color-engine/config.js';
+import { generatePaletteShared, parseConfigShared } from '../color-engine/engine-bridge.js';
 import { exportDesignSystem, exportFilename } from '../color-engine/exporters.js';
 import type { CanonicalExportFormat, ExportFormat, ExportRequestFormat, ExportResult } from '../color-engine/types.js';
 import { requestContext } from '../common/http/request-context.js';
@@ -72,9 +71,9 @@ export class ExportsService {
       );
     }
 
-    const config = parseConfig(record.config);
+    const config = parseConfigShared(record.config);
     const resolvedFormat = internalFormat(format);
-    const result = exportDesignSystem(config, generatePalette(config), resolvedFormat);
+    const result = exportDesignSystem(config, generatePaletteShared(config), resolvedFormat);
     const responseFormat = canonicalFormat(resolvedFormat);
     await this.repository.recordExport(userId, id, responseFormat);
 

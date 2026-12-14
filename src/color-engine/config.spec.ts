@@ -45,9 +45,18 @@ describe('validateConfig', () => {
     expect(result.valid).toBe(true);
     if (result.valid) expect(result.config.extensions).toEqual({ colorEngineVersion: 2 });
 
-    const unsupported = validateConfig({ ...validConfig(), engineVersion: 2 });
-    expect(unsupported.valid).toBe(false);
-    if (!unsupported.valid) expect(unsupported.errors).toContain('unknown config field: engineVersion');
+    // Top-level engineVersion is now accepted (bridged into extensions).
+    const withTopLevel = validateConfig({ ...validConfig(), engineVersion: 2 });
+    expect(withTopLevel.valid).toBe(true);
+    if (withTopLevel.valid) {
+      expect(withTopLevel.config.engineVersion).toBe(2);
+      expect(withTopLevel.config.extensions?.['colorEngineVersion']).toBe(2);
+    }
+
+    // Invalid engineVersion values are still rejected.
+    const invalid = validateConfig({ ...validConfig(), engineVersion: 3 });
+    expect(invalid.valid).toBe(false);
+    if (!invalid.valid) expect(invalid.errors).toContain('engineVersion must be 1 or 2');
   });
 
   it('accepts frontend semantic overrides and locks while retaining legacy keys', () => {

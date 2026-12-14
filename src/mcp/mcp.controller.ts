@@ -19,11 +19,14 @@ import type { Response } from 'express';
 import { Public } from '../auth/decorators/public.decorator.js';
 import {
   checkContrast,
-  generateDarkTheme,
-  generatePalette,
   suggestFix,
 } from '../color-engine/color-engine.js';
-import { parseConfig, validateConfig } from '../color-engine/config.js';
+import {
+  generatePaletteShared,
+  generateDarkPaletteShared,
+  parseConfigShared,
+  validateConfigShared,
+} from '../color-engine/engine-bridge.js';
 import { exportDesignSystem } from '../color-engine/exporters.js';
 import {
   CONFIG_LOCK_ROLES,
@@ -369,7 +372,7 @@ function sanitizeConfigInput(value: unknown): unknown {
 }
 
 function configOrThrow(value: unknown): DesignSystemConfigV1 {
-  const result = validateConfig(sanitizeConfigInput(value));
+  const result = validateConfigShared(sanitizeConfigInput(value));
   if (!result.valid) {
     throw new ToolInputError(`config is invalid: ${result.errors.slice(0, 5).join('; ')}`);
   }
@@ -699,7 +702,7 @@ export class McpController {
       );
       return {
         ...this.summary(record),
-        config: parseConfig(record.config),
+        config: parseConfigShared(record.config),
         message: 'Palette created in Designer’s Room.',
       };
     }
@@ -739,7 +742,7 @@ export class McpController {
       const result = await this.systems.update(id, userId, dto, context, 'mcp');
       return {
         ...this.summary({ ...result.record, latestVersionNo: result.latestVersionNo }),
-        config: parseConfig(result.record.config),
+        config: parseConfigShared(result.record.config),
         message: 'Palette updated.',
       };
     }
@@ -761,7 +764,7 @@ export class McpController {
       );
       return {
         ...this.summary(record),
-        config: parseConfig(record.config),
+        config: parseConfigShared(record.config),
         message: 'Palette copied into the user’s account.',
       };
     }
@@ -777,7 +780,7 @@ export class McpController {
           name: version.name,
           reviewStatus: version.reviewStatus,
           createdAt: version.createdAt,
-          config: parseConfig(version.config),
+          config: parseConfigShared(version.config),
         })),
       };
     }
@@ -785,7 +788,7 @@ export class McpController {
     if (name === 'get_color_system' || name === 'get_color_tokens' || name === 'export_color_system') {
       const id = normalizeId(args['id']);
       const record = await this.systems.getOwned(id, userId);
-      const config = parseConfig(record.config);
+      const config = parseConfigShared(record.config);
       if (name === 'get_color_system') {
         return {
           ...this.summary(record),
@@ -802,9 +805,8 @@ export class McpController {
         if (!config.themeModes[theme]) {
           throw new ToolInputError(`The ${theme} theme is disabled for this color system.`);
         }
-        const palette = generatePalette(config);
-        const themed = theme === 'dark' ? generateDarkTheme(palette, config) : palette;
-        return {
+        const palette = generatePaletteShared(config);
+        const themed = theme === 'dark' ? generateDarkPaletteShared(palette, config) : palette;        return {
           id: record.id,
           name: record.name,
           theme,
@@ -827,7 +829,7 @@ export class McpController {
             : format === 'json' || format === 'dtcg'
               ? 'design-tokens'
               : (format as ExportFormat);
-      const result = exportDesignSystem(config, generatePalette(config), internalFormat);
+      const result = exportDesignSystem(config, generatePaletteShared(config), internalFormat);
       return {
         id: record.id,
         format,

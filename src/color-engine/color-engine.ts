@@ -19,6 +19,7 @@ const HARMONY_OFFSETS: Record<HarmonyMode, [number, number]> = {
   analogous: [30, -30],
   triadic: [120, 240],
   'split-complementary': [150, 210],
+  tetradic: [90, 270],
   monochrome: [0, 0],
 };
 

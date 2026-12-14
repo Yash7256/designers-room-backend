@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { generateDarkTheme } from './color-engine.js';
+import { generateDarkPaletteShared } from './engine-bridge.js';
 import {
   COLOR_ROLES,
   EXPORT_FORMATS,
@@ -274,7 +274,7 @@ export function exportDesignSystem(
   lightPalette: Palette,
   format: ExportFormat,
 ): ExportResult {
-  const darkPalette = generateDarkTheme(lightPalette, config);
+  const darkPalette = generateDarkPaletteShared(lightPalette, config);
   let body: string | Buffer;
 
   switch (format) {
