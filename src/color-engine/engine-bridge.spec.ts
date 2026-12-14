@@ -469,26 +469,29 @@ describe('all six harmony modes end-to-end', () => {
 
   for (const mode of ALL_MODES) {
     describe(mode, () => {
-      it('v1: all scale roles produce valid hex for all 11 shades', () => {
+      it('v1 light and dark: every role shade is valid HEX', () => {
         const config = parseConfigShared(v1Config({ harmonyMode: mode }));
-        const palette = generatePaletteShared(config);
-        expect(palette.meta.theme).toBe('light');
-        for (const shade of SHADES) {
-          expect(palette.roles.primary[shade], `primary.${shade}`).toMatch(HEX_RE);
-          expect(palette.roles.secondary[shade], `secondary.${shade}`).toMatch(HEX_RE);
-          expect(palette.roles.accent[shade], `accent.${shade}`).toMatch(HEX_RE);
-          expect(palette.roles.neutral[shade], `neutral.${shade}`).toMatch(HEX_RE);
+        const light = generatePaletteShared(config);
+        const dark = generateDarkPaletteShared(light, config);
+        for (const palette of [light, dark]) {
+          for (const [role, scale] of Object.entries(palette.roles)) {
+            for (const shade of SHADES) {
+              expect(scale[shade], `${palette.meta.theme} ${role}.${shade}`).toMatch(HEX_RE);
+            }
+          }
         }
       });
 
-      it('v2: all scale roles produce valid hex for all 11 shades', () => {
+      it('v2 light and dark: every role shade is valid HEX', () => {
         const config = parseConfigShared(v2Config({ harmonyMode: mode }));
-        const palette = generatePaletteShared(config);
-        expect(palette.meta.theme).toBe('light');
-        for (const shade of SHADES) {
-          expect(palette.roles.primary[shade], `primary.${shade}`).toMatch(HEX_RE);
-          expect(palette.roles.secondary[shade], `secondary.${shade}`).toMatch(HEX_RE);
-          expect(palette.roles.accent[shade], `accent.${shade}`).toMatch(HEX_RE);
+        const light = generatePaletteShared(config);
+        const dark = generateDarkPaletteShared(light, config);
+        for (const palette of [light, dark]) {
+          for (const [role, scale] of Object.entries(palette.roles)) {
+            for (const shade of SHADES) {
+              expect(scale[shade], `${palette.meta.theme} ${role}.${shade}`).toMatch(HEX_RE);
+            }
+          }
         }
       });
 
@@ -517,14 +520,28 @@ describe('all six harmony modes end-to-end', () => {
         expect(palette.roles.accent['500']).not.toBe(palette.roles.primary['500']);
       });
 
-      it('v2 matches shared engine output directly (parity)', () => {
+      it('v2 light and dark match shared engine output for every scale shade and semantic token', () => {
         const config = parseConfigShared(v2Config({ harmonyMode: mode }));
         const bridge = generatePaletteShared(config);
         const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
-        for (const shade of SHADES) {
-          expect(bridge.roles.primary[shade], `primary.${shade}`).toBe(shared.primary[shade]);
-          expect(bridge.roles.secondary[shade], `secondary.${shade}`).toBe(shared.secondary[shade]);
-          expect(bridge.roles.accent[shade], `accent.${shade}`).toBe(shared.accent[shade]);
+        for (const role of ['primary', 'secondary', 'accent', 'neutral'] as const) {
+          for (const shade of SHADES) {
+            expect(bridge.roles[role][shade], `${role}.${shade}`).toBe(shared[role][shade]);
+          }
+        }
+        for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
+          expect(bridge.roles[role].base, role).toBe(shared.semantic[name]);
+        }
+
+        const bridgeDark = generateDarkPaletteShared(bridge, config);
+        const sharedDark = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'dark');
+        for (const role of ['primary', 'secondary', 'accent', 'neutral'] as const) {
+          for (const shade of SHADES) {
+            expect(bridgeDark.roles[role][shade], `dark ${role}.${shade}`).toBe(sharedDark[role][shade]);
+          }
+        }
+        for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
+          expect(bridgeDark.roles[role].base, `dark ${role}`).toBe(sharedDark.semantic[name]);
         }
       });
     });
