@@ -94,6 +94,19 @@ describe('DesignSystemsService', () => {
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'DESIGN_SYSTEM_CREATED' }));
   });
 
+  it('accepts and preserves all six harmony modes through create and update writes', async () => {
+    const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
+
+    for (const harmonyMode of modes) {
+      const modeConfig = { ...config, engineVersion: 2 as const, harmonyMode };
+      await service.create('user-1', { name: `System ${harmonyMode}`, config: modeConfig }, context);
+      expect(repository.create.mock.calls.at(-1)?.[0].config.harmonyMode).toBe(harmonyMode);
+
+      await service.update('system-1', 'user-1', { config: modeConfig }, context);
+      expect(repository.update.mock.calls.at(-1)?.[1].config?.harmonyMode).toBe(harmonyMode);
+    }
+  });
+
   it('rejects an update with no fields', async () => {
     await expect(service.update('system-1', 'user-1', {}, context)).rejects.toBeInstanceOf(
       BadRequestException,
@@ -128,7 +141,9 @@ describe('DesignSystemsService', () => {
 
   it('returns 409 with the current palette when a guarded write loses the race', async () => {
     repository.update.mockRejectedValueOnce(new RevisionConflictError(9));
-    repository.findOwned.mockResolvedValueOnce(record({ revision: 9 }));
+    repository.findOwned
+      .mockResolvedValueOnce(record({ revision: 9 }))
+      .mockResolvedValueOnce(record({ revision: 9 }));
 
     const failure = service.update('system-1', 'user-1', { config, expectedRevision: 8 }, context);
 

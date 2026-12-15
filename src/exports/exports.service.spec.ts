@@ -6,6 +6,7 @@ import type { AuditService } from '../auth/audit.service.js';
 import type { DesignSystemConfigV1 } from '../color-engine/types.js';
 import type { DesignSystemsRepository } from '../design-systems/design-systems.repository.js';
 import type { DesignSystemRecord } from '../design-systems/dto/design-system.dto.js';
+import { generatePaletteShared } from '../color-engine/engine-bridge.js';
 import { ExportsService } from './exports.service.js';
 
 const config: DesignSystemConfigV1 = {
@@ -18,12 +19,12 @@ const config: DesignSystemConfigV1 = {
   neutralTint: 'warm',
 };
 
-function record(): DesignSystemRecord {
+function record(systemConfig: DesignSystemConfigV1 = config): DesignSystemRecord {
   return {
     id: 'system-1',
     userId: 'user-1',
     name: 'My System',
-    config,
+    config: systemConfig,
     visibility: 'PRIVATE',
     slug: 'short-slug',
     forkedFromId: null,
@@ -69,6 +70,24 @@ describe('ExportsService', () => {
     expect(audit.log).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'DESIGN_SYSTEM_EXPORTED' }),
     );
+  });
+
+  it('exports the canonical generated role colors for every harmony mode', async () => {
+    const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
+    const secondary500 = new Set<string>();
+
+    for (const harmonyMode of modes) {
+      const modeConfig = { ...config, engineVersion: 2 as const, harmonyMode };
+      repository.findOwned.mockResolvedValueOnce(record(modeConfig));
+
+      const result = await service.export('system-1', 'user-1', 'css', request);
+      const canonical = generatePaletteShared(modeConfig);
+      secondary500.add(canonical.roles.secondary[500]);
+      expect(result.body).toContain(canonical.roles.secondary[500]);
+      expect(result.body).toContain(canonical.roles.accent[500]);
+    }
+
+    expect(secondary500.size).toBeGreaterThan(1);
   });
 
   it('enforces the daily quota before generating a file', async () => {

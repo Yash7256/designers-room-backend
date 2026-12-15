@@ -171,6 +171,34 @@ describe('McpController', () => {
     expect(systems.create.mock.calls[0]![3]).toBe('mcp');
   });
 
+  it('generates tokens through the MCP tool for every saved harmony mode', async () => {
+    const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
+    const { controller, systems, request, response } = makeController();
+    const outputs = new Map<string, unknown>();
+
+    for (const [index, harmonyMode] of modes.entries()) {
+      systems.getOwned.mockResolvedValueOnce(makeRecord({
+        config: { ...VALID_CONFIG, harmonyMode },
+      }) as never);
+      const result = await call(controller, request, response, {
+        jsonrpc: '2.0',
+        id: 100 + index,
+        method: 'tools/call',
+        params: { name: 'get_color_tokens', arguments: { id: 'system-1', theme: 'light' } },
+      });
+
+      expect(result.result.isError).toBeUndefined();
+      expect(result.result.structuredContent.roles.secondary['500']).toMatch(/^#[0-9a-f]{6}$/i);
+      outputs.set(harmonyMode, result.result.structuredContent.roles);
+    }
+
+    expect(outputs.get('complementary')).not.toEqual(outputs.get('analogous'));
+    expect(outputs.get('triadic')).not.toEqual(outputs.get('analogous'));
+    expect(outputs.get('split-complementary')).not.toEqual(outputs.get('analogous'));
+    expect(outputs.get('tetradic')).not.toEqual(outputs.get('analogous'));
+    expect(outputs.get('monochrome')).not.toEqual(outputs.get('analogous'));
+  });
+
   it('updates a palette with an expected revision and mcp edit source', async () => {
     const { controller, systems, request, response } = makeController();
     systems.update.mockResolvedValue({ record: makeRecord({ revision: 5 }), latestVersionNo: 2 });
