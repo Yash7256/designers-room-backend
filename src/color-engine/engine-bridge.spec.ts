@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import {
   generateDarkPaletteShared,
   generatePaletteShared,
+  applyPaletteV2Overrides,
   mapSharedPaletteToBackendV2,
   parseConfigShared,
   validateConfigShared,
@@ -243,7 +244,7 @@ describe('generatePaletteShared — seeded V2 parity', () => {
             }
           }
           for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
-            expect(bridge.roles[role].base, `${harmonyMode} ${seed} semantic.${name}`).toBe(shared.semantic[name]);
+            expect(bridge.semantic[name], `${harmonyMode} ${seed} semantic.${name}`).toBe(shared.semantic[name]);
           }
         }
       });
@@ -281,10 +282,10 @@ describe('generatePaletteShared — v2 parity with shared engine', () => {
     const bridgePalette = generatePaletteShared(config);
     const sharedPalette = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
 
-    expect(bridgePalette.roles.success['500']).toBe(sharedPalette.semantic.success);
-    expect(bridgePalette.roles.warning['500']).toBe(sharedPalette.semantic.warning);
-    expect(bridgePalette.roles.error['500']).toBe(sharedPalette.semantic.error);
-    expect(bridgePalette.roles.info['500']).toBe(sharedPalette.semantic.info);
+    expect(bridgePalette.semantic.success).toBe(sharedPalette.semantic.success);
+    expect(bridgePalette.semantic.warning).toBe(sharedPalette.semantic.warning);
+    expect(bridgePalette.semantic.error).toBe(sharedPalette.semantic.error);
+    expect(bridgePalette.semantic.info).toBe(sharedPalette.semantic.info);
   });
 });
 
@@ -319,6 +320,43 @@ describe('mapSharedPaletteToBackendV2', () => {
     expect(mapped.roles).not.toHaveProperty('success');
     expect(mapped.roles).not.toHaveProperty('surface');
     expect(mapped.roles).not.toHaveProperty('background');
+  });
+});
+
+describe('applyPaletteV2Overrides', () => {
+  it('applies role shades/bases and scalar semantic/auxiliary overrides as scalars', () => {
+    const config = parseConfigShared(v2Config());
+    const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+    const mapped = mapSharedPaletteToBackendV2(shared, config);
+    const result = applyPaletteV2Overrides(mapped, {
+      'primary.600': '#123456',
+      'secondary.base': '#234567',
+      'semantic.success.base': '#345678',
+      'semantic.warning.base': '#456789',
+      'background.base': '#56789a',
+      'surface.base': '#6789ab',
+      'success.500': '#789abc',
+    });
+
+    expect(result.roles.primary[600]).toBe('#123456');
+    expect(result.roles.secondary.base).toBe('#234567');
+    expect(result.semantic.success).toBe('#345678');
+    expect(result.semantic.warning).toBe('#456789');
+    expect(result.tokens).toEqual({ background: '#56789a', surface: '#6789ab' });
+    expect(result.roles).not.toHaveProperty('success');
+    expect(result.semantic).not.toHaveProperty('500');
+  });
+
+  it('does not mutate its V2 palette input', () => {
+    const config = parseConfigShared(v2Config());
+    const mapped = mapSharedPaletteToBackendV2(sharedGeneratePalette(config as unknown as PaletteConfig), config);
+    const originalPrimary = mapped.roles.primary[600];
+    const originalSuccess = mapped.semantic.success;
+
+    applyPaletteV2Overrides(mapped, { 'primary.600': '#123456', 'semantic.success.base': '#234567' });
+
+    expect(mapped.roles.primary[600]).toBe(originalPrimary);
+    expect(mapped.semantic.success).toBe(originalSuccess);
   });
 });
 
@@ -379,7 +417,7 @@ describe('overrides', () => {
       v2Config({ overrides: { 'semantic.success.base': '#16a34a' } }),
     );
     const palette = generatePaletteShared(config);
-    expect(palette.roles.success['500']).toBe('#16a34a');
+    expect(palette.semantic.success).toBe('#16a34a');
   });
 });
 
@@ -639,7 +677,7 @@ describe('all six harmony modes end-to-end', () => {
           }
         }
         for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
-          expect(bridge.roles[role].base, role).toBe(shared.semantic[name]);
+          expect(bridge.semantic[name], role).toBe(shared.semantic[name]);
         }
 
         const bridgeDark = generateDarkPaletteShared(bridge, config);
@@ -650,7 +688,7 @@ describe('all six harmony modes end-to-end', () => {
           }
         }
         for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
-          expect(bridgeDark.roles[role].base, `dark ${role}`).toBe(sharedDark.semantic[name]);
+          expect(bridgeDark.semantic[name], `dark ${role}`).toBe(sharedDark.semantic[name]);
         }
       });
     });

@@ -259,6 +259,43 @@ export function mapSharedPaletteToBackendV2(
   };
 }
 
+/** Applies already-validated V2 overrides without introducing scalar scales. */
+export function applyPaletteV2Overrides(
+  palette: PaletteV2,
+  overrides: Record<string, string>,
+): PaletteV2 {
+  const roles = { ...palette.roles };
+  const semantic = { ...palette.semantic };
+  const tokens = { ...palette.tokens };
+  const scaleRoles = ['primary', 'secondary', 'accent', 'neutral'] as const;
+  const semanticNames = ['success', 'warning', 'error', 'info'] as const;
+
+  for (const [key, value] of Object.entries(overrides)) {
+    const [name, level, extra] = key.split('.');
+    if (name && scaleRoles.includes(name as (typeof scaleRoles)[number]) && level && extra === undefined) {
+      const role = name as (typeof scaleRoles)[number];
+      const scale = { ...roles[role] };
+      if (level === 'base') scale.base = value;
+      else if (SHADE_STEPS.includes(Number(level) as (typeof SHADE_STEPS)[number])) {
+        scale[Number(level) as (typeof SHADE_STEPS)[number]] = value;
+      }
+      roles[role] = scale;
+      continue;
+    }
+
+    if (name === 'semantic' && level && semanticNames.includes(level as (typeof semanticNames)[number]) && extra === 'base') {
+      semantic[level as (typeof semanticNames)[number]] = value;
+      continue;
+    }
+
+    if ((name === 'background' || name === 'surface') && level === 'base' && extra === undefined) {
+      tokens[name] = value;
+    }
+  }
+
+  return { ...palette, roles, semantic, tokens };
+}
+
 // ---------------------------------------------------------------------------
 // Palette generation — version-dispatched
 // ---------------------------------------------------------------------------
@@ -270,7 +307,7 @@ export function mapSharedPaletteToBackendV2(
  * - v1 configs → backend's own generator (preserves all historical output)
  * - v2 configs → shared engine's generator (canonical OKLCH v2 output)
  */
-export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): Palette {
+export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): Palette | PaletteV2 {
   const version = resolveEngineVersion(config as unknown as PaletteConfig);
 
   if (version === 1) {
@@ -280,13 +317,13 @@ export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): P
 
   // v2 path: shared engine generates the palette.
   const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'light');
-  const palette = mapSharedPaletteToBackend(shared, config, 'light');
+  const palette = mapSharedPaletteToBackendV2(shared, config);
 
   // Apply themeOverrides from extensions (backend-only feature).
   const themeOverrides = config.extensions?.['themeOverrides'];
   const lightOverrides =
     isObject(themeOverrides) ? (themeOverrides['light'] as Record<string, string> | undefined) ?? {} : {};
-  return applyOverrides(palette, { ...lightOverrides, ...config.overrides });
+  return applyPaletteV2Overrides(palette, { ...lightOverrides, ...config.overrides });
 }
 
 /**
@@ -296,22 +333,25 @@ export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): P
  * - v2 light palette → shared engine's full OKLCH dark recompute
  */
 export function generateDarkPaletteShared(
-  lightPalette: Palette,
+  lightPalette: Palette | PaletteV2,
   config: DesignSystemConfigV1,
   seed = 0,
-): Palette {
+): Palette | PaletteV2 {
   const version = resolveEngineVersion(config as unknown as PaletteConfig);
 
   if (version === 1) {
+    if ('engineVersion' in lightPalette) {
+      throw new Error('V1 config cannot use a V2 palette');
+    }
     return legacyGenerateDarkTheme(lightPalette, config);
   }
 
   // v2 path: re-run the shared engine in dark mode (more accurate than mirroring).
   const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'dark');
-  const palette = mapSharedPaletteToBackend(shared, config, 'dark');
+  const palette = mapSharedPaletteToBackendV2(shared, config);
 
   const themeOverrides = config.extensions?.['themeOverrides'];
   const darkOverrides =
     isObject(themeOverrides) ? (themeOverrides['dark'] as Record<string, string> | undefined) ?? {} : {};
-  return applyOverrides(palette, { ...darkOverrides, ...config.overrides });
+  return applyPaletteV2Overrides(palette, { ...darkOverrides, ...config.overrides });
 }

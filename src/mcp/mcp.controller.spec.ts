@@ -189,6 +189,8 @@ describe('McpController', () => {
 
       expect(result.result.isError).toBeUndefined();
       expect(result.result.structuredContent.roles.secondary['500']).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(result.result.structuredContent).not.toHaveProperty('semantic');
+      expect(result.result.structuredContent).not.toHaveProperty('tokens');
       outputs.set(harmonyMode, result.result.structuredContent.roles);
     }
 

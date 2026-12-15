@@ -806,7 +806,19 @@ export class McpController {
           throw new ToolInputError(`The ${theme} theme is disabled for this color system.`);
         }
         const palette = generatePaletteShared(config);
-        const themed = theme === 'dark' ? generateDarkPaletteShared(palette, config) : palette;        return {
+        const themed = theme === 'dark' ? generateDarkPaletteShared(palette, config) : palette;
+        if ('engineVersion' in themed) {
+          return {
+            id: record.id,
+            name: record.name,
+            theme,
+            shadeSteps: SHADE_STEPS,
+            roles: themed.roles,
+            semantic: themed.semantic,
+            tokens: themed.tokens,
+          };
+        }
+        return {
           id: record.id,
           name: record.name,
           theme,

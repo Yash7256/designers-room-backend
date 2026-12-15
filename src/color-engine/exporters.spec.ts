@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generatePalette } from './color-engine.js';
 import { parseConfig } from './config.js';
+import { generatePaletteShared, parseConfigShared } from './engine-bridge.js';
 import { exportDesignSystem, exportFilename } from './exporters.js';
 import { EXPORT_FORMATS, type DesignSystemConfigV1, type ExportFormat } from './types.js';
 
@@ -54,6 +55,53 @@ describe('text exporters', () => {
     config.themeModes.dark = false;
     const css = exportDesignSystem(config, palette, 'css-variables').body as string;
     expect(css).not.toContain('.dark {');
+  });
+});
+
+describe('V2 canonical scalar token exports', () => {
+  it('keeps semantic, background, and surface values scalar in every text format', () => {
+    const config = parseConfigShared({
+      schemaVersion: 1,
+      engineVersion: 2,
+      baseColors: { primary: '#f97316', secondary: null, accent: null },
+      harmonyMode: 'analogous',
+      overrides: {},
+      locks: [],
+      themeModes: { light: true, dark: true },
+      neutralTint: 'warm',
+      extensions: { colorEngineVersion: 2 },
+    });
+    const palette = generatePaletteShared(config);
+    if (!('engineVersion' in palette)) throw new Error('Expected V2 palette');
+    const semantic = palette.semantic.success;
+    const background = palette.tokens.background;
+    const surface = palette.tokens.surface;
+
+    const css = exportDesignSystem(config, palette, 'css-variables').body as string;
+    expect(css).toContain(`--color-semantic-success: ${semantic};`);
+    expect(css).toContain(`--color-background: ${background};`);
+    expect(css).toContain(`--color-surface: ${surface};`);
+    expect(css).not.toContain('--color-semantic-success-500:');
+
+    const tailwindV4 = exportDesignSystem(config, palette, 'tailwind-v4').body as string;
+    expect(tailwindV4).toContain(`--color-semantic-success: ${semantic};`);
+    expect(tailwindV4).toContain(`--color-background: ${background};`);
+    const tailwindV3 = exportDesignSystem(config, palette, 'tailwind-v3').body as string;
+    expect(tailwindV3).toContain(`'success': '${semantic}'`);
+    expect(tailwindV3).toContain(`background: '${background}'`);
+    expect(tailwindV3).not.toContain("'success': {");
+
+    const dtcg = JSON.parse(exportDesignSystem(config, palette, 'design-tokens').body as string) as Record<string, unknown>;
+    expect(dtcg).toHaveProperty('color.light.semantic.success.$value', semantic);
+    expect(dtcg).toHaveProperty('color.light.background.$value', background);
+    expect(dtcg).toHaveProperty('color.light.surface.$value', surface);
+    expect(dtcg).not.toHaveProperty('color.light.semantic.success.500');
+
+    const figma = JSON.parse(exportDesignSystem(config, palette, 'figma').body as string) as Record<string, unknown>;
+    expect(figma).toHaveProperty('variables.light.semantic/success.value', semantic);
+    expect(figma).toHaveProperty('variables.light.background.value', background);
+    expect(figma).toHaveProperty('variables.light.surface.value', surface);
+    expect(figma).not.toHaveProperty('variables.light.semantic/success/500');
   });
 });
 
