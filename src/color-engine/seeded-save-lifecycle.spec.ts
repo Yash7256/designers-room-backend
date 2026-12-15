@@ -68,8 +68,14 @@ describe('seeded palette save lifecycle', () => {
       { get: vi.fn(() => 50) } as never,
     );
     const exported = await exports.export('saved', 'user', 'css', { ip: '127.0.0.1', get: () => 'test' } as never);
-    for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) expect(exported.body).toContain(savedLight.roles[role][shade]);
-    for (const name of ['success', 'warning', 'error', 'info'] as const) expect(exported.body).toContain(savedLight.roles[name][500]);
+    for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) {
+      expect(exported.body).toContain(savedLight.roles[role][shade]);
+      if (materialized.themeModes.dark) expect(exported.body).toContain(savedDark.roles[role][shade]);
+    }
+    for (const name of ['success', 'warning', 'error', 'info'] as const) {
+      expect(exported.body).toContain(savedLight.roles[name][500]);
+      expect(exported.body).toContain(savedDark.roles[name][500]);
+    }
 
     const mcp = new McpController(
       { getOwned: vi.fn(async () => stored) } as never,
@@ -80,5 +86,8 @@ describe('seeded palette save lifecycle', () => {
     const result = await mcp.handle(request, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_color_tokens', arguments: { id: 'saved', theme: 'light' } } } as never, response) as { result: { structuredContent: { roles: Record<string, Record<string, string>> } } };
     for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) expect(result.result.structuredContent.roles[role][shade]).toBe(savedLight.roles[role][shade]);
     for (const name of ['success', 'warning', 'error', 'info'] as const) expect(result.result.structuredContent.roles[name].base).toBe(savedLight.roles[name].base);
+    const darkResult = await mcp.handle(request, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_color_tokens', arguments: { id: 'saved', theme: 'dark' } } } as never, response) as { result: { structuredContent: { roles: Record<string, Record<string, string>> } } };
+    for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) expect(darkResult.result.structuredContent.roles[role][shade]).toBe(savedDark.roles[role][shade]);
+    for (const name of ['success', 'warning', 'error', 'info'] as const) expect(darkResult.result.structuredContent.roles[name].base).toBe(savedDark.roles[name].base);
   });
 });
