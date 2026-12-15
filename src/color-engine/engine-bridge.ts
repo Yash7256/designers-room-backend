@@ -105,7 +105,7 @@ export function parseConfigShared(value: unknown): DesignSystemConfigV1 {
 const HEX_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const SHADE_STEPS_STR = SHADE_STEPS.map(String);
 const OVERRIDE_KEY_PATTERN = new RegExp(
-  `^(?:(${COLOR_ROLES.join('|')})\\.(base|${SHADE_STEPS_STR.join('|')})|semantic\\.(?:success|warning|error|info)\\.base)$`,
+  `^(?:(${COLOR_ROLES.join('|')})\\.(base|${SHADE_STEPS_STR.join('|')})|semantic\\.(?:success|warning|error|info)(?:\\.base)?)$`,
 );
 
 function isHex(value: unknown): value is string {

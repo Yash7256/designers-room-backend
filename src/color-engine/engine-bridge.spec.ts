@@ -111,6 +111,30 @@ describe('validateConfigShared', () => {
     expect(invalid.valid).toBe(false);
   });
 
+  it('accepts all role shades and semantic tokens in both saved themes', () => {
+    const themes = Object.fromEntries(['light', 'dark'].map((theme) => [theme, {
+      'primary.base': '#123456', 'primary.50': '#123456', 'secondary.950': '#123456',
+      'accent.500': '#123456', 'neutral.900': '#123456',
+      'semantic.success': '#123456', 'semantic.warning.base': '#123456',
+      'semantic.error': '#123456', 'semantic.info.base': '#123456',
+    }]));
+    expect(validateConfigShared({ ...v2Config(), extensions: { colorEngineVersion: 2, themeOverrides: themes } }).valid).toBe(true);
+  });
+
+  it.each([
+    { key: 'primary.51', color: '#123456' },
+    { key: 'unknown.500', color: '#123456' },
+    { key: 'semantic.purple', color: '#123456' },
+    { key: 'semantic.success.500', color: '#123456' },
+    { key: 'primary.500', color: 'not-a-color' },
+  ])('rejects malformed saved theme override $key', ({ key, color }) => {
+    const result = validateConfigShared({
+      ...v2Config(),
+      extensions: { colorEngineVersion: 2, themeOverrides: { dark: { [key]: color } } },
+    });
+    expect(result.valid).toBe(false);
+  });
+
   it('round-trips a full config without data loss', () => {
     const input = v2Config({
       overrides: { 'primary.600': '#c2410c' },
