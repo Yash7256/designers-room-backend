@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generatePalette } from './color-engine.js';
 import { parseConfig } from './config.js';
-import { generatePaletteShared, parseConfigShared } from './engine-bridge.js';
+import { generateDarkPaletteShared, generatePaletteShared, parseConfigShared } from './engine-bridge.js';
+import { convertColorSpace, isInP3Gamut } from '@dr/color-engine';
 import { exportDesignSystem, exportFilename } from './exporters.js';
 import { EXPORT_FORMATS, type DesignSystemConfigV1, type ExportFormat } from './types.js';
 
@@ -32,6 +33,7 @@ describe('text exporters', () => {
     expect(css).toContain(':root {');
     expect(css).toContain('.dark {');
     expect(css).toContain('--color-primary-600:');
+    expect(css).not.toContain('color(display-p3');
   });
 
   it('exports Tailwind v4 and v3 configs', () => {
@@ -102,6 +104,59 @@ describe('V2 canonical scalar token exports', () => {
     expect(figma).toHaveProperty('variables.light.background.value', background);
     expect(figma).toHaveProperty('variables.light.surface.value', surface);
     expect(figma).not.toHaveProperty('variables.light.semantic/success/500');
+  });
+
+  it('keeps sRGB fallbacks and adds P3 overrides only to CSS-capable V2 exports', () => {
+    const config = parseConfigShared({
+      schemaVersion: 1,
+      engineVersion: 2,
+      baseColors: { primary: '#f97316', secondary: null, accent: null },
+      harmonyMode: 'analogous',
+      overrides: { 'primary.700': '#123456', 'semantic.error.base': '#ab1234', 'surface.base': '#fefefe' },
+      locks: [],
+      themeModes: { light: true, dark: true },
+      neutralTint: 'warm',
+      extensions: { colorEngineVersion: 2, themeOverrides: { dark: { 'primary.700': '#234567' } } },
+    });
+    const light = generatePaletteShared(config);
+    if (!('engineVersion' in light)) throw new Error('Expected V2 palette');
+    const darkConfig = parseConfigShared({
+      ...config,
+      overrides: { 'semantic.error.base': '#ab1234', 'surface.base': '#fefefe' },
+      extensions: { colorEngineVersion: 2, themeOverrides: { dark: { 'primary.700': '#234567' } } },
+    });
+    const darkLight = generatePaletteShared(darkConfig);
+    const dark = generateDarkPaletteShared(darkLight, darkConfig);
+    if (!('engineVersion' in dark)) throw new Error('Expected V2 palette');
+    expect(light.roles.primary[700]).toBe('#123456');
+    expect(light.displayP3.roles.primary[700]).toBe(convertColorSpace('#123456', 'srgb', 'display-p3'));
+    expect(isInP3Gamut(light.displayP3.roles.primary[700])).toBe(true);
+    expect(light.displayP3.semantic.error).toBe(convertColorSpace('#ab1234', 'srgb', 'display-p3'));
+    expect(light.displayP3.tokens.surface).toBe(convertColorSpace('#fefefe', 'srgb', 'display-p3'));
+
+    const css = exportDesignSystem(config, light, 'css-variables').body as string;
+    expect(css).toContain(`--color-primary-700: #123456;`);
+    expect(css).toContain('@supports (color: color(display-p3 1 1 1))');
+    expect(css).toContain(`--color-primary-700: ${light.displayP3.roles.primary[700]};`);
+    expect(css).toContain(`--color-semantic-error: ${light.displayP3.semantic.error};`);
+    expect(css).toContain(`--color-surface: ${light.displayP3.tokens.surface};`);
+
+    const tailwindV4 = exportDesignSystem(config, light, 'tailwind-v4').body as string;
+    expect(tailwindV4).toContain(`--color-primary-700: ${light.displayP3.roles.primary[700]};`);
+    const tailwindV3 = exportDesignSystem(config, light, 'tailwind-v3').body as string;
+    expect(tailwindV3).toContain("'700': '#123456'");
+    expect(tailwindV3).not.toContain('color(display-p3');
+    const dtcg = exportDesignSystem(config, light, 'design-tokens').body as string;
+    expect(dtcg).toContain('"$value": "#123456"');
+    expect(dtcg).not.toContain('color(display-p3');
+    const figma = exportDesignSystem(config, light, 'figma').body as string;
+    expect(figma).toContain('"value": "#123456"');
+    expect(figma).not.toContain('color(display-p3');
+    expect(dark.roles.primary[700]).toBe('#234567');
+    expect(dark.displayP3.roles.primary[700]).toBe(convertColorSpace('#234567', 'srgb', 'display-p3'));
+    const darkCss = exportDesignSystem(darkConfig, darkLight, 'css-variables').body as string;
+    expect(darkCss).toContain(`.dark {`);
+    expect(darkCss).toContain(`--color-primary-700: ${dark.displayP3.roles.primary[700]};`);
   });
 });
 

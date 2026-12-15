@@ -38,6 +38,12 @@ export interface PaletteV2 {
   roles: Record<(typeof SCALE_ROLES)[number], ColorScale>;
   semantic: Record<(typeof SEMANTIC_NAMES)[number], string>;
   tokens: { background: string; surface: string };
+  /** Display P3 equivalents used only by serializers that can preserve a CSS fallback. */
+  displayP3: {
+    roles: Record<(typeof SCALE_ROLES)[number], ColorScale>;
+    semantic: Record<(typeof SEMANTIC_NAMES)[number], string>;
+    tokens: { background: string; surface: string };
+  };
   meta: Palette['meta'];
 }
 export interface WcagContrast { ratio: number; aa: boolean; aaLarge: boolean; aaa: boolean; level: 'AAA' | 'AA' | 'AA Large' | 'Fail' }

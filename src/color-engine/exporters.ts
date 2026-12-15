@@ -44,23 +44,24 @@ function entries(palette: Palette): ColorEntries {
   });
 }
 
-function entriesV2(palette: PaletteV2): ColorEntries {
+function entriesV2(palette: PaletteV2, useP3 = false): ColorEntries {
+  const colors = useP3 ? palette.displayP3 : palette;
   return [
     ...(['primary', 'secondary', 'accent', 'neutral'] as const).flatMap((role) => [
-      [`${role}.base`, palette.roles[role].base],
-      ...SHADE_STEPS.map((shade) => [`${role}.${shade}`, palette.roles[role][shade]]),
+      [`${role}.base`, colors.roles[role].base],
+      ...SHADE_STEPS.map((shade) => [`${role}.${shade}`, colors.roles[role][shade]]),
     ] as ColorEntries),
-    ...Object.entries(palette.semantic).map(([name, value]) => [`semantic.${name}`, value] as [string, string]),
-    ...Object.entries(palette.tokens).map(([name, value]) => [name, value] as [string, string]),
+    ...Object.entries(colors.semantic).map(([name, value]) => [`semantic.${name}`, value] as [string, string]),
+    ...Object.entries(colors.tokens).map(([name, value]) => [name, value] as [string, string]),
   ];
 }
 
-function allEntries(palette: Palette | PaletteV2): ColorEntries {
-  return 'engineVersion' in palette ? entriesV2(palette) : entries(palette);
+function allEntries(palette: Palette | PaletteV2, useP3 = false): ColorEntries {
+  return 'engineVersion' in palette ? entriesV2(palette, useP3) : entries(palette);
 }
 
-function cssBlock(palette: Palette | PaletteV2, selector: string, prefix = ''): string {
-  const declarations = allEntries(palette)
+function cssBlock(palette: Palette | PaletteV2, selector: string, prefix = '', useP3 = false): string {
+  const declarations = allEntries(palette, useP3)
     .map(([name, value]) => `  ${prefix}${name.replace('.', '-')}: ${value};`)
     .join('\n');
   return `${selector} {\n${declarations}\n}`;
@@ -69,6 +70,11 @@ function cssBlock(palette: Palette | PaletteV2, selector: string, prefix = ''): 
 function cssVariables(config: DesignSystemConfigV1, light: Palette | PaletteV2, dark: Palette | PaletteV2): string {
   const blocks = [cssBlock(light, ':root', '--color-')];
   if (config.themeModes.dark) blocks.push(cssBlock(dark, '.dark', '--color-'));
+  if ('engineVersion' in light && 'engineVersion' in dark) {
+    const p3Blocks = [cssBlock(light, ':root', '--color-', true)];
+    if (config.themeModes.dark) p3Blocks.push(cssBlock(dark, '.dark', '--color-', true));
+    blocks.push(`@supports (color: color(display-p3 1 1 1)) {\n${p3Blocks.join('\n')}\n}`);
+  }
   return `${blocks.join('\n\n')}\n`;
 }
 
@@ -80,6 +86,11 @@ function tailwindV4(config: DesignSystemConfigV1, light: Palette | PaletteV2, da
     cssBlock(light, '@theme', '--color-'),
   ];
   if (config.themeModes.dark) blocks.push('', cssBlock(dark, '.dark', '--color-'));
+  if ('engineVersion' in light && 'engineVersion' in dark) {
+    blocks.push('', '@supports (color: color(display-p3 1 1 1)) {', cssBlock(light, ':root', '--color-', true));
+    if (config.themeModes.dark) blocks.push(cssBlock(dark, '.dark', '--color-', true));
+    blocks.push('}');
+  }
   return `${blocks.join('\n')}\n`;
 }
 

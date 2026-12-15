@@ -22,6 +22,7 @@ import {
   resolveEngineVersion,
   validateConfig as sharedValidateConfig,
   parseConfig as sharedParseConfig,
+  convertColorSpace,
   type PaletteConfig,
 } from '@dr/color-engine';
 import type { ConfigValidationResult } from './config.js';
@@ -241,6 +242,20 @@ export function mapSharedPaletteToBackendV2(
     ]),
   ) as PaletteV2['roles'];
 
+  const p3 = shared.wideGamut ?? {};
+  const displayP3 = Object.fromEntries(
+    (['primary', 'secondary', 'accent', 'neutral'] as const).map((role) => [
+      role,
+      {
+        base: p3[`--${role}-500`] ?? shared[role][500],
+        ...SHADE_STEPS.reduce<Record<number, string>>((scale, shade) => {
+          scale[shade] = p3[`--${role}-${shade}`] ?? shared[role][shade];
+          return scale;
+        }, {}),
+      },
+    ]),
+  ) as PaletteV2['displayP3']['roles'];
+
   return {
     engineVersion: 2,
     roles,
@@ -248,6 +263,19 @@ export function mapSharedPaletteToBackendV2(
     tokens: {
       background: shared.meta.background,
       surface: shared.meta.surface,
+    },
+    displayP3: {
+      roles: displayP3,
+      semantic: {
+        success: p3['--semantic-success'] ?? shared.semantic.success,
+        warning: p3['--semantic-warning'] ?? shared.semantic.warning,
+        error: p3['--semantic-error'] ?? shared.semantic.error,
+        info: p3['--semantic-info'] ?? shared.semantic.info,
+      },
+      tokens: {
+        background: p3['--background'] ?? shared.meta.background,
+        surface: p3['--surface'] ?? shared.meta.surface,
+      },
     },
     meta: {
       schemaVersion: 1,
@@ -267,6 +295,12 @@ export function applyPaletteV2Overrides(
   const roles = { ...palette.roles };
   const semantic = { ...palette.semantic };
   const tokens = { ...palette.tokens };
+  const displayP3 = {
+    roles: { ...palette.displayP3.roles },
+    semantic: { ...palette.displayP3.semantic },
+    tokens: { ...palette.displayP3.tokens },
+  };
+  const toP3 = (value: string) => convertColorSpace(value, 'srgb', 'display-p3') ?? value;
   const scaleRoles = ['primary', 'secondary', 'accent', 'neutral'] as const;
   const semanticNames = ['success', 'warning', 'error', 'info'] as const;
 
@@ -280,20 +314,26 @@ export function applyPaletteV2Overrides(
         scale[Number(level) as (typeof SHADE_STEPS)[number]] = value;
       }
       roles[role] = scale;
+      const wideScale = { ...displayP3.roles[role] };
+      if (level === 'base') wideScale.base = toP3(value);
+      else if (SHADE_STEPS.includes(Number(level) as (typeof SHADE_STEPS)[number])) wideScale[Number(level) as (typeof SHADE_STEPS)[number]] = toP3(value);
+      displayP3.roles[role] = wideScale;
       continue;
     }
 
     if (name === 'semantic' && level && semanticNames.includes(level as (typeof semanticNames)[number]) && extra === 'base') {
       semantic[level as (typeof semanticNames)[number]] = value;
+      displayP3.semantic[level as (typeof semanticNames)[number]] = toP3(value);
       continue;
     }
 
     if ((name === 'background' || name === 'surface') && level === 'base' && extra === undefined) {
       tokens[name] = value;
+      displayP3.tokens[name] = toP3(value);
     }
   }
 
-  return { ...palette, roles, semantic, tokens };
+  return { ...palette, roles, semantic, tokens, displayP3 };
 }
 
 /** Role `.base` overrides address the scalar alias, never the generated scale. */
