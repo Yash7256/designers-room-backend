@@ -52,7 +52,7 @@ function bridgeEngineVersion(config: PaletteConfig): PaletteConfig {
   const v = config.engineVersion;
   if (v !== 1 && v !== 2) return config;
   const existing = config.extensions?.['colorEngineVersion'];
-  if (existing === v) return config; // already consistent
+  if (existing !== undefined) return config;
   return {
     ...config,
     extensions: { ...(config.extensions ?? {}), colorEngineVersion: v },

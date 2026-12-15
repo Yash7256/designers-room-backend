@@ -80,6 +80,20 @@ describe('validateConfigShared', () => {
     expect(result.valid).toBe(false);
   });
 
+  it.each([0, 3, '2', null])('rejects invalid extension version %s', (version) => {
+    expect(validateConfigShared({ ...v1Config(), extensions: { colorEngineVersion: version } }).valid).toBe(false);
+  });
+
+  it('rejects conflicting top-level and extension versions before mirroring', () => {
+    expect(validateConfigShared({ ...v1Config(), engineVersion: 1, extensions: { colorEngineVersion: 2 } }).valid).toBe(false);
+  });
+
+  it.each([1, 2] as const)('accepts extension-only V%s without changing its version', (version) => {
+    const result = validateConfigShared({ ...v1Config(), extensions: { colorEngineVersion: version } });
+    expect(result.valid).toBe(true);
+    if (result.valid) expect(resolveEngineVersion(result.config as unknown as PaletteConfig)).toBe(version);
+  });
+
   it('rejects tetradic for v1 — validator accepts it, generator handles it', () => {
     // Validation should pass; the generator is responsible for handling the mode.
     const result = validateConfigShared(v1Config({ harmonyMode: 'tetradic' }));
