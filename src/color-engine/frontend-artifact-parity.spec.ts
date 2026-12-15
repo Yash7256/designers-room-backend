@@ -365,6 +365,14 @@ describe('frontend preview artifact to backend export', () => {
         intermediates,
         mismatches,
       }, null, 2)}\n`);
+    } else {
+      mkdirSync(dirname(mismatchReportPath), { recursive: true });
+      writeFileSync(mismatchReportPath, `${JSON.stringify({
+        total: 0,
+        groupedCounts: {},
+        intermediates,
+        mismatches: [],
+      }, null, 2)}\n`);
     }
     expect(mismatches.length, `${mismatches.length} mismatches; grouped report: ${JSON.stringify(mismatchSummary(mismatches))}; details: ${mismatchReportPath}\n${JSON.stringify(mismatches.slice(0, 5))}`).toBe(0);
   });
