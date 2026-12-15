@@ -37,6 +37,7 @@ import {
   type ColorScale,
   type DesignSystemConfigV1,
   type Palette,
+  type PaletteV2,
 } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -218,6 +219,42 @@ function mapSharedPaletteToBackend(
       neutralTint: config.neutralTint,
       locks: config.locks as Palette['meta']['locks'],
       theme: mode,
+    },
+  };
+}
+
+/** Stage 1 canonical V2 mapping; scalar engine values stay scalar. */
+export function mapSharedPaletteToBackendV2(
+  shared: ReturnType<typeof sharedGeneratePalette>,
+  config: DesignSystemConfigV1,
+): PaletteV2 {
+  const roles = Object.fromEntries(
+    (['primary', 'secondary', 'accent', 'neutral'] as const).map((role) => [
+      role,
+      {
+        base: shared[role][500],
+        ...SHADE_STEPS.reduce<Record<number, string>>((scale, shade) => {
+          scale[shade] = shared[role][shade];
+          return scale;
+        }, {}),
+      },
+    ]),
+  ) as PaletteV2['roles'];
+
+  return {
+    engineVersion: 2,
+    roles,
+    semantic: { ...shared.semantic },
+    tokens: {
+      background: shared.meta.background,
+      surface: shared.meta.surface,
+    },
+    meta: {
+      schemaVersion: 1,
+      harmonyMode: config.harmonyMode as PaletteV2['meta']['harmonyMode'],
+      neutralTint: config.neutralTint,
+      locks: config.locks as PaletteV2['meta']['locks'],
+      theme: shared.meta.mode,
     },
   };
 }

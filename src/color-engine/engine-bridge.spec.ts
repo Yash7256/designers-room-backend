@@ -17,10 +17,12 @@ import { describe, expect, it } from 'vitest';
 import {
   generateDarkPaletteShared,
   generatePaletteShared,
+  mapSharedPaletteToBackendV2,
   parseConfigShared,
   validateConfigShared,
 } from './engine-bridge.js';
 import type { DesignSystemConfigV1 } from './types.js';
+import { generatePalette as generateLegacyPalette } from './color-engine.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -286,11 +288,50 @@ describe('generatePaletteShared — v2 parity with shared engine', () => {
   });
 });
 
+describe('mapSharedPaletteToBackendV2', () => {
+  const roles = ['primary', 'secondary', 'accent', 'neutral'] as const;
+  const semantics = ['success', 'warning', 'error', 'info'] as const;
+
+  it('preserves all four shared role scales and derives base from shade 500', () => {
+    const config = parseConfigShared(v2Config());
+    const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+    const mapped = mapSharedPaletteToBackendV2(shared, config);
+
+    for (const role of roles) {
+      expect(mapped.roles[role].base).toBe(shared[role][500]);
+      for (const shade of [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const) {
+        expect(mapped.roles[role][shade], `${role}.${shade}`).toBe(shared[role][shade]);
+      }
+    }
+    expect(Object.keys(mapped.roles).sort()).toEqual([...roles].sort());
+  });
+
+  it('keeps semantics and metadata tokens scalar without pseudo-scales', () => {
+    const config = parseConfigShared(v2Config());
+    const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+    const mapped = mapSharedPaletteToBackendV2(shared, config);
+
+    for (const name of semantics) expect(mapped.semantic[name]).toBe(shared.semantic[name]);
+    expect(Object.keys(mapped.semantic).sort()).toEqual([...semantics].sort());
+    expect(mapped.tokens).toEqual({ background: shared.meta.background, surface: shared.meta.surface });
+    expect(Object.keys(mapped.tokens).sort()).toEqual(['background', 'surface']);
+    for (const value of Object.values(mapped.semantic)) expect(typeof value).toBe('string');
+    expect(mapped.roles).not.toHaveProperty('success');
+    expect(mapped.roles).not.toHaveProperty('surface');
+    expect(mapped.roles).not.toHaveProperty('background');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // 5. V1 config preserves historical output (backend legacy generator)
 // ---------------------------------------------------------------------------
 
 describe('generatePaletteShared — v1 uses backend legacy generator', () => {
+  it('keeps the V1 backend palette identical to its legacy generator', () => {
+    const config = parseConfigShared(v1Config());
+    expect(generatePaletteShared(config)).toEqual(generateLegacyPalette(config));
+  });
+
   it('v1 primary base matches the config primary color', () => {
     const config = parseConfigShared(v1Config());
     const palette = generatePaletteShared(config);

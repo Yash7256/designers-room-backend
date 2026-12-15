@@ -33,5 +33,12 @@ export interface DesignSystemConfigV1 {
 }
 export type ColorScale = { base: string } & { [K in ShadeStep]: string };
 export interface Palette { roles: Record<ColorRole, ColorScale>; meta: { schemaVersion: 1; harmonyMode: HarmonyMode; neutralTint: NeutralTint; locks: ConfigLockRole[]; theme: 'light' | 'dark' } }
+export interface PaletteV2 {
+  engineVersion: 2;
+  roles: Record<(typeof SCALE_ROLES)[number], ColorScale>;
+  semantic: Record<(typeof SEMANTIC_NAMES)[number], string>;
+  tokens: { background: string; surface: string };
+  meta: Palette['meta'];
+}
 export interface WcagContrast { ratio: number; aa: boolean; aaLarge: boolean; aaa: boolean; level: 'AAA' | 'AA' | 'AA Large' | 'Fail' }
 export interface ExportResult { body: string | Buffer; contentType: string; extension: string }
