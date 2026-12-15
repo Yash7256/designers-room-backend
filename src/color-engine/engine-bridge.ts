@@ -233,7 +233,7 @@ function mapSharedPaletteToBackend(
  * - v1 configs → backend's own generator (preserves all historical output)
  * - v2 configs → shared engine's generator (canonical OKLCH v2 output)
  */
-export function generatePaletteShared(config: DesignSystemConfigV1): Palette {
+export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): Palette {
   const version = resolveEngineVersion(config as unknown as PaletteConfig);
 
   if (version === 1) {
@@ -242,7 +242,7 @@ export function generatePaletteShared(config: DesignSystemConfigV1): Palette {
   }
 
   // v2 path: shared engine generates the palette.
-  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'light');
+  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'light');
   const palette = mapSharedPaletteToBackend(shared, config, 'light');
 
   // Apply themeOverrides from extensions (backend-only feature).
@@ -261,6 +261,7 @@ export function generatePaletteShared(config: DesignSystemConfigV1): Palette {
 export function generateDarkPaletteShared(
   lightPalette: Palette,
   config: DesignSystemConfigV1,
+  seed = 0,
 ): Palette {
   const version = resolveEngineVersion(config as unknown as PaletteConfig);
 
@@ -269,7 +270,7 @@ export function generateDarkPaletteShared(
   }
 
   // v2 path: re-run the shared engine in dark mode (more accurate than mirroring).
-  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, 0, 'dark');
+  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'dark');
   const palette = mapSharedPaletteToBackend(shared, config, 'dark');
 
   const themeOverrides = config.extensions?.['themeOverrides'];

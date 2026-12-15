@@ -181,6 +181,36 @@ describe('generatePaletteShared — all harmony modes', () => {
   }
 });
 
+describe('generatePaletteShared — seeded V2 parity', () => {
+  const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
+  const seeds = [0, 1, 3, 7, -1, 10] as const;
+  const roles = ['primary', 'secondary', 'accent', 'neutral'] as const;
+  const shades = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const;
+
+  for (const harmonyMode of modes) {
+    for (const seed of seeds) {
+      it(`${harmonyMode} seed ${seed}: light and dark roles match the shared engine`, () => {
+        const config = parseConfigShared(v2Config({ harmonyMode }));
+        const bridgeLight = generatePaletteShared(config, seed);
+        const sharedLight = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'light');
+        const bridgeDark = generateDarkPaletteShared(bridgeLight, config, seed);
+        const sharedDark = sharedGenerateDarkPalette(config as unknown as PaletteConfig, seed);
+
+        for (const [bridge, shared] of [[bridgeLight, sharedLight], [bridgeDark, sharedDark]] as const) {
+          for (const role of roles) {
+            for (const shade of shades) {
+              expect(bridge.roles[role][shade], `${harmonyMode} ${seed} ${role}.${shade}`).toBe(shared[role][shade]);
+            }
+          }
+          for (const [role, name] of [['success', 'success'], ['warning', 'warning'], ['error', 'error'], ['info', 'info']] as const) {
+            expect(bridge.roles[role].base, `${harmonyMode} ${seed} semantic.${name}`).toBe(shared.semantic[name]);
+          }
+        }
+      });
+    }
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 4. V2 light palette matches the shared engine
 // ---------------------------------------------------------------------------
