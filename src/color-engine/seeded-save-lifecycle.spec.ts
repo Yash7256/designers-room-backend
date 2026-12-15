@@ -14,6 +14,7 @@ import { ExportsService } from '../exports/exports.service.js';
 import { McpController } from '../mcp/mcp.controller.js';
 import type { McpAuthedRequest } from '../mcp/mcp-auth.guard.js';
 import { parseConfigShared, generatePaletteShared, generateDarkPaletteShared } from './engine-bridge.js';
+import { exportDesignSystem } from './exporters.js';
 import { SHADE_STEPS, SCALE_ROLES, type DesignSystemConfigV1 } from './types.js';
 
 const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
@@ -76,6 +77,16 @@ describe('seeded palette save lifecycle', () => {
       expect(exported.body).toContain(savedLight.roles[name][500]);
       expect(exported.body).toContain(savedDark.roles[name][500]);
     }
+    for (const format of ['css-variables', 'tailwind-v4', 'tailwind-v3', 'design-tokens', 'figma'] as const) {
+      const document = exportDesignSystem(config, savedLight, format).body.toString();
+      for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) {
+        expect(document, `${format} light ${role}.${shade}`).toContain(savedLight.roles[role][shade]);
+        expect(document, `${format} dark ${role}.${shade}`).toContain(savedDark.roles[role][shade]);
+      }
+      for (const name of ['success', 'warning', 'error', 'info'] as const) {
+        expect(document, `${format} semantic.${name}`).toContain(savedLight.roles[name][500]);
+      }
+    }
 
     const mcp = new McpController(
       { getOwned: vi.fn(async () => stored) } as never,
@@ -89,5 +100,7 @@ describe('seeded palette save lifecycle', () => {
     const darkResult = await mcp.handle(request, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_color_tokens', arguments: { id: 'saved', theme: 'dark' } } } as never, response) as { result: { structuredContent: { roles: Record<string, Record<string, string>> } } };
     for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) expect(darkResult.result.structuredContent.roles[role][shade]).toBe(savedDark.roles[role][shade]);
     for (const name of ['success', 'warning', 'error', 'info'] as const) expect(darkResult.result.structuredContent.roles[name].base).toBe(savedDark.roles[name].base);
+    const mcpExport = await mcp.handle(request, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'export_color_system', arguments: { id: 'saved', format: 'css' } } } as never, response) as { result: { structuredContent: { content: string } } };
+    for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) expect(mcpExport.result.structuredContent.content).toContain(savedLight.roles[role][shade]);
   });
 });
