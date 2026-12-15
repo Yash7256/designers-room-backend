@@ -1,4 +1,5 @@
 import Color from 'colorjs.io';
+import { diagnoseContrastPairs } from '@dr/color-engine';
 import { normalizeHex, parseConfig } from './config.js';
 import {
   COLOR_ROLES,
@@ -164,9 +165,17 @@ export function generateDarkTheme(palette: Palette, config?: DesignSystemConfigV
 }
 
 export function contrastRatio(foreground: string, background: string): number {
-  const fg = new Color(normalizeHex(foreground)).to('srgb');
-  const bg = new Color(normalizeHex(background)).to('srgb');
-  return fg.contrastWCAG21(bg);
+  const [diagnostic] = diagnoseContrastPairs([{
+    id: 'backend-contrast-check',
+    theme: 'light',
+    foregroundToken: 'foreground',
+    foreground: normalizeHex(foreground),
+    backgroundToken: 'background',
+    background: normalizeHex(background),
+    requirement: 'aa-normal-text',
+  }]);
+  if (diagnostic.value === null) throw new TypeError('Contrast colors must be valid.');
+  return diagnostic.value;
 }
 
 export function checkContrast(foreground: string, background: string): WcagContrast {

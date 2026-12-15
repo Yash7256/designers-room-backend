@@ -1,5 +1,6 @@
 import Color from 'colorjs.io';
 import { describe, expect, it } from 'vitest';
+import { diagnoseContrastPairs } from '@dr/color-engine';
 import {
   checkContrast,
   contrastRatio,
@@ -73,6 +74,12 @@ describe('contrast helpers', () => {
     expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 1);
     expect(checkContrast('#ffffff', '#000000').level).toBe('AAA');
     expect(checkContrast('#777777', '#ffffff').aa).toBe(false);
+    const [shared] = diagnoseContrastPairs([{
+      id: 'mcp-check', theme: 'light', foregroundToken: 'foreground', foreground: '#777777',
+      backgroundToken: 'background', background: '#ffffff', requirement: 'aa-normal-text',
+    }]);
+    expect(contrastRatio('#777777', '#ffffff')).toBe(shared.value);
+    expect(checkContrast('#777777', '#ffffff').ratio).toBe(Math.round(shared.value! * 100) / 100);
   });
 
   it('suggests a nearest passing shade for a failing foreground', () => {

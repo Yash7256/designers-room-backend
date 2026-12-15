@@ -1,14 +1,17 @@
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import { McpAuthGuard } from './mcp-auth.guard.js';
 import type { McpTokenService } from './mcp-token.service.js';
 
 function makeContext(authorization?: string) {
   const request: {
+    protocol: string;
     get: (name: string) => string | undefined;
     user?: unknown;
   } = {
-    get: (name: string) => (name === 'authorization' ? authorization : undefined),
+    protocol: 'http',
+    get: (name: string) => name === 'authorization' ? authorization : name === 'host' ? 'api.test' : undefined,
   };
   const response = { setHeader: vi.fn() };
   const context = {
@@ -21,7 +24,7 @@ function makeContext(authorization?: string) {
 }
 
 function makeGuard(verify: ReturnType<typeof vi.fn>) {
-  return new McpAuthGuard({ verify } as unknown as McpTokenService);
+  return new McpAuthGuard({ verify } as unknown as McpTokenService, { get: () => undefined } as unknown as ConfigService);
 }
 
 describe('McpAuthGuard', () => {
@@ -50,7 +53,7 @@ describe('McpAuthGuard', () => {
     );
     expect(response.setHeader).toHaveBeenCalledWith(
       'WWW-Authenticate',
-      'Bearer realm="designers-room-mcp"',
+      'Bearer realm="designers-room-mcp", resource_metadata="http://api.test/.well-known/oauth-protected-resource"',
     );
   });
 
@@ -62,7 +65,7 @@ describe('McpAuthGuard', () => {
     expect(verify).not.toHaveBeenCalled();
     expect(response.setHeader).toHaveBeenCalledWith(
       'WWW-Authenticate',
-      'Bearer realm="designers-room-mcp"',
+      'Bearer realm="designers-room-mcp", resource_metadata="http://api.test/.well-known/oauth-protected-resource"',
     );
   });
 
@@ -75,7 +78,7 @@ describe('McpAuthGuard', () => {
     );
     expect(response.setHeader).toHaveBeenCalledWith(
       'WWW-Authenticate',
-      'Bearer realm="designers-room-mcp"',
+      'Bearer realm="designers-room-mcp", resource_metadata="http://api.test/.well-known/oauth-protected-resource"',
     );
   });
 });
