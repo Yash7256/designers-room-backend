@@ -296,6 +296,15 @@ export function applyPaletteV2Overrides(
   return { ...palette, roles, semantic, tokens };
 }
 
+/** Role `.base` overrides address the scalar alias, never the generated scale. */
+function v2GenerationConfig(config: DesignSystemConfigV1): DesignSystemConfigV1 {
+  const overrides = { ...config.overrides };
+  for (const role of ['primary', 'secondary', 'accent', 'neutral'] as const) {
+    delete overrides[`${role}.base`];
+  }
+  return { ...config, overrides };
+}
+
 // ---------------------------------------------------------------------------
 // Palette generation — version-dispatched
 // ---------------------------------------------------------------------------
@@ -316,7 +325,7 @@ export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): P
   }
 
   // v2 path: shared engine generates the palette.
-  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'light');
+  const shared = sharedGeneratePalette(v2GenerationConfig(config) as unknown as PaletteConfig, seed, 'light');
   const palette = mapSharedPaletteToBackendV2(shared, config);
 
   // Apply themeOverrides from extensions (backend-only feature).
@@ -347,7 +356,7 @@ export function generateDarkPaletteShared(
   }
 
   // v2 path: re-run the shared engine in dark mode (more accurate than mirroring).
-  const shared = sharedGeneratePalette(config as unknown as PaletteConfig, seed, 'dark');
+  const shared = sharedGeneratePalette(v2GenerationConfig(config) as unknown as PaletteConfig, seed, 'dark');
   const palette = mapSharedPaletteToBackendV2(shared, config);
 
   const themeOverrides = config.extensions?.['themeOverrides'];

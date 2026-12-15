@@ -23,6 +23,7 @@ import {
   validateConfigShared,
 } from './engine-bridge.js';
 import type { DesignSystemConfigV1 } from './types.js';
+import type { PaletteV2 } from './types.js';
 import { generatePalette as generateLegacyPalette } from './color-engine.js';
 
 // ---------------------------------------------------------------------------
@@ -357,6 +358,73 @@ describe('applyPaletteV2Overrides', () => {
 
     expect(mapped.roles.primary[600]).toBe(originalPrimary);
     expect(mapped.semantic.success).toBe(originalSuccess);
+  });
+});
+
+describe('V2 role base overrides are scalar aliases', () => {
+  const roles = ['primary', 'secondary', 'accent', 'neutral'] as const;
+  const baseValues: Record<string, string> = {
+    'primary.base': '#111111',
+    'secondary.base': '#222222',
+    'accent.base': '#333333',
+    'neutral.base': '#444444',
+  };
+  const asV2 = (palette: ReturnType<typeof generatePaletteShared>): PaletteV2 => {
+    if (!('engineVersion' in palette)) throw new Error('Expected V2 palette');
+    return palette;
+  };
+
+  it('keeps all shades unchanged for global, light-only, dark-only, and combined base overrides', () => {
+    const combined = v2Config({
+      overrides: { ...baseValues, 'semantic.success.base': '#555555', 'background.base': '#666666', 'surface.base': '#777777' },
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: {
+          light: { ...baseValues, 'primary.base': '#888888', 'semantic.success.base': '#999999', 'semantic.warning.base': '#aaaaaa', 'background.base': '#bbbbbb', 'surface.base': '#cccccc' },
+          dark: { ...baseValues, 'primary.base': '#dddddd', 'semantic.success.base': '#eeeeee', 'semantic.warning.base': '#f0f0f0', 'background.base': '#f1f1f1', 'surface.base': '#f2f2f2' },
+        },
+      },
+    });
+    const cases: Array<{
+      config: DesignSystemConfigV1;
+      expectedBases: (theme: 'light' | 'dark') => Record<string, string>;
+    }> = [
+      { config: v2Config({ overrides: baseValues }), expectedBases: () => baseValues },
+      { config: v2Config({ extensions: { colorEngineVersion: 2, themeOverrides: { light: baseValues } } }), expectedBases: (theme) => theme === 'light' ? baseValues : {} },
+      { config: v2Config({ extensions: { colorEngineVersion: 2, themeOverrides: { dark: baseValues } } }), expectedBases: (theme) => theme === 'dark' ? baseValues : {} },
+      { config: combined, expectedBases: () => baseValues },
+    ];
+
+    const baselineConfig = parseConfigShared(v2Config());
+    const baselineLight = asV2(generatePaletteShared(baselineConfig));
+    const baselineDark = asV2(generateDarkPaletteShared(baselineLight, baselineConfig));
+
+    for (const { config: raw, expectedBases } of cases) {
+      const config = parseConfigShared(raw);
+      const light = asV2(generatePaletteShared(config));
+      const dark = asV2(generateDarkPaletteShared(light, config));
+      for (const theme of ['light', 'dark'] as const) {
+        const actual = theme === 'light' ? light : dark;
+        const baseline = theme === 'light' ? baselineLight : baselineDark;
+        const aliases = expectedBases(theme);
+        for (const role of roles) {
+          for (const shade of [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const) {
+            expect(actual.roles[role][shade], `${theme} ${role}.${shade}`).toBe(baseline.roles[role][shade]);
+          }
+          expect(actual.roles[role].base).toBe(aliases[`${role}.base`] ?? baseline.roles[role][500]);
+        }
+      }
+      if (raw === combined) {
+        expect(light.semantic.success).toBe('#555555');
+        expect(light.semantic.warning).toBe('#aaaaaa');
+        expect(light.tokens.background).toBe('#666666');
+        expect(light.tokens.surface).toBe('#777777');
+        expect(dark.semantic.success).toBe('#555555');
+        expect(dark.semantic.warning).toBe('#f0f0f0');
+        expect(dark.tokens.background).toBe('#666666');
+        expect(dark.tokens.surface).toBe('#777777');
+      }
+    }
   });
 });
 
