@@ -18,6 +18,21 @@ import { exportDesignSystem } from './exporters.js';
 import { SHADE_STEPS, SCALE_ROLES, type DesignSystemConfigV1 } from './types.js';
 
 const modes = ['analogous', 'complementary', 'triadic', 'split-complementary', 'tetradic', 'monochrome'] as const;
+const exportedRoles = ['primary', 'secondary', 'accent', 'neutral', 'success', 'warning', 'error', 'info', 'surface', 'background', 'text', 'border'] as const;
+
+function cssThemeMap(source: string, selector: string): Record<string, string> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = source.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  if (!match) throw new Error(`Missing CSS theme block ${selector}`);
+  return Object.fromEntries([...match[1]!.matchAll(/--color-([\w-]+):\s*(#[\da-f]{6});/gi)].map((entry) => [entry[1]!, entry[2]!.toLowerCase()]));
+}
+
+function backendThemeMap(palette: Awaited<ReturnType<typeof generatePaletteShared>>): Record<string, string> {
+  return Object.fromEntries(exportedRoles.flatMap((role) => {
+    const scale = palette.roles[role];
+    return [[`${role}-base`, scale.base.toLowerCase()], ...SHADE_STEPS.map((shade) => [`${role}-${shade}`, scale[shade].toLowerCase()])];
+  }));
+}
 
 describe('seeded palette save lifecycle', () => {
   it.each(modes)('%s survives materialization, persistence, and default-seed consumers', async (harmonyMode) => {
@@ -69,6 +84,9 @@ describe('seeded palette save lifecycle', () => {
       { get: vi.fn(() => 50) } as never,
     );
     const exported = await exports.export('saved', 'user', 'css', { ip: '127.0.0.1', get: () => 'test' } as never);
+    const css = exported.body.toString();
+    expect(cssThemeMap(css, ':root')).toEqual(backendThemeMap(savedLight));
+    expect(cssThemeMap(css, '.dark')).toEqual(backendThemeMap(savedDark));
     for (const role of SCALE_ROLES) for (const shade of SHADE_STEPS) {
       expect(exported.body).toContain(savedLight.roles[role][shade]);
       if (materialized.themeModes.dark) expect(exported.body).toContain(savedDark.roles[role][shade]);
