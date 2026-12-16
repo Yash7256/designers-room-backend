@@ -77,16 +77,20 @@ function jsonExportMap(source: string, format: 'design-tokens' | 'figma', theme:
   if (format === 'design-tokens' && engineVersion === 2) {
     for (const [role, values] of Object.entries(roleData.roles ?? {})) {
       for (const [shade, raw] of Object.entries(values as Record<string, { $value?: unknown }>)) {
-        if (typeof raw.$value === 'string') entries.push([`${role}.${shade}`, raw.$value]);
+        const colorValue = raw.$value;
+        const value = typeof colorValue === 'string' ? colorValue : colorValue && typeof colorValue === 'object' && 'hex' in colorValue && typeof colorValue.hex === 'string' ? colorValue.hex : undefined;
+        if (value) entries.push([`${role}.${shade}`, value]);
       }
     }
     for (const [name, raw] of Object.entries(roleData.semantic ?? {})) {
-      const value = (raw as { $value?: unknown }).$value;
-      if (typeof value === 'string') entries.push([`semantic.${name}`, value]);
+      const colorValue = (raw as { $value?: unknown }).$value;
+      const value = typeof colorValue === 'string' ? colorValue : colorValue && typeof colorValue === 'object' && 'hex' in colorValue && typeof colorValue.hex === 'string' ? colorValue.hex : undefined;
+      if (value) entries.push([`semantic.${name}`, value]);
     }
     for (const name of ['background', 'surface']) {
-      const value = (roleData[name] as { $value?: unknown } | undefined)?.$value;
-      if (typeof value === 'string') entries.push([name, value]);
+      const colorValue = (roleData[name] as { $value?: unknown } | undefined)?.$value;
+      const value = typeof colorValue === 'string' ? colorValue : colorValue && typeof colorValue === 'object' && 'hex' in colorValue && typeof colorValue.hex === 'string' ? colorValue.hex : undefined;
+      if (value) entries.push([name, value]);
     }
     return uniqueMap(entries, `${format} ${theme}`);
   }

@@ -94,9 +94,11 @@ describe('V2 canonical scalar token exports', () => {
     expect(tailwindV3).not.toContain("'success': {");
 
     const dtcg = JSON.parse(exportDesignSystem(config, palette, 'design-tokens').body as string) as Record<string, unknown>;
-    expect(dtcg).toHaveProperty('color.light.semantic.success.$value', semantic);
-    expect(dtcg).toHaveProperty('color.light.background.$value', background);
-    expect(dtcg).toHaveProperty('color.light.surface.$value', surface);
+    expect(dtcg).toHaveProperty('color.light.semantic.success.$value.hex', semantic);
+    expect(dtcg).toHaveProperty('color.light.background.$value.hex', background);
+    expect(dtcg).toHaveProperty('color.light.surface.$value.hex', surface);
+    expect(dtcg).toHaveProperty('color.light.semantic.success.$value.colorSpace', 'display-p3');
+    expect(dtcg).toHaveProperty('$schema', 'https://www.designtokens.org/schemas/2025.10/format.json');
     expect(dtcg).not.toHaveProperty('color.light.semantic.success.500');
 
     const figma = JSON.parse(exportDesignSystem(config, palette, 'figma').body as string) as Record<string, unknown>;
@@ -147,16 +149,27 @@ describe('V2 canonical scalar token exports', () => {
     expect(tailwindV3).toContain("'700': '#123456'");
     expect(tailwindV3).not.toContain('color(display-p3');
     const dtcg = exportDesignSystem(config, light, 'design-tokens').body as string;
-    expect(dtcg).toContain('"$value": "#123456"');
-    expect(dtcg).not.toContain('color(display-p3');
+    const dtcgDocument = JSON.parse(dtcg) as Record<string, unknown>;
+    expect(dtcgDocument).toHaveProperty('color.light.roles.primary.700.$value.colorSpace', 'display-p3');
+    expect(dtcgDocument).toHaveProperty('color.light.roles.primary.700.$value.hex', '#123456');
+    expect(dtcgDocument).toHaveProperty('color.light.semantic.error.$value.colorSpace', 'display-p3');
+    expect(dtcgDocument).toHaveProperty('color.light.surface.$value.hex', '#fefefe');
     const figma = exportDesignSystem(config, light, 'figma').body as string;
-    expect(figma).toContain('"value": "#123456"');
-    expect(figma).not.toContain('color(display-p3');
+    const figmaDocument = JSON.parse(figma) as Record<string, unknown>;
+    expect(figmaDocument).toHaveProperty('variables.light.primary/700.value', '#123456');
+    expect(figmaDocument).toHaveProperty('variables.light.primary/700.sourceColor.colorSpace', 'DISPLAY_P3');
+    expect(figmaDocument).toHaveProperty('variables.light.semantic/error.sourceColor.colorSpace', 'DISPLAY_P3');
+    expect(figmaDocument).toHaveProperty('variables.light.surface.sourceColor.colorSpace', 'DISPLAY_P3');
     expect(dark.roles.primary[700]).toBe('#234567');
     expect(dark.displayP3.roles.primary[700]).toBe(convertColorSpace('#234567', 'srgb', 'display-p3'));
     const darkCss = exportDesignSystem(darkConfig, darkLight, 'css-variables').body as string;
     expect(darkCss).toContain(`.dark {`);
     expect(darkCss).toContain(`--color-primary-700: ${dark.displayP3.roles.primary[700]};`);
+    const darkDtcg = JSON.parse(exportDesignSystem(darkConfig, darkLight, 'design-tokens').body as string) as Record<string, unknown>;
+    expect(darkDtcg).toHaveProperty('color.dark.roles.primary.700.$value.colorSpace', 'display-p3');
+    expect(darkDtcg).toHaveProperty('color.dark.roles.primary.700.$value.hex', '#234567');
+    const darkFigma = JSON.parse(exportDesignSystem(darkConfig, darkLight, 'figma').body as string) as Record<string, unknown>;
+    expect(darkFigma).toHaveProperty('variables.dark.primary/700.sourceColor.colorSpace', 'DISPLAY_P3');
   });
 });
 
