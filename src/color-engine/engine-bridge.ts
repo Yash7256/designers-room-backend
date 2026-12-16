@@ -75,8 +75,15 @@ export function validateConfigShared(value: unknown): ConfigValidationResult {
   const result = sharedValidateConfig(value);
   if (!result.valid) return result;
 
-  // Apply the backend's additional themeOverrides validation on top.
-  const errors = validateThemeOverrides(result.config.extensions);
+  // V2 overrides use the canonical palette paths that the application layer applies.
+  // V1 retains its existing validation and historical generation behavior.
+  const version = resolveEngineVersion(result.config);
+  const errors = version === 2
+    ? [
+        ...validateV2OverrideMap(result.config.overrides, 'overrides'),
+        ...validateThemeOverrides(result.config.extensions, 2),
+      ]
+    : validateThemeOverrides(result.config.extensions, 1);
   if (errors.length > 0) return { valid: false, errors };
 
   return {
@@ -106,8 +113,11 @@ export function parseConfigShared(value: unknown): DesignSystemConfigV1 {
 
 const HEX_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const SHADE_STEPS_STR = SHADE_STEPS.map(String);
-const OVERRIDE_KEY_PATTERN = new RegExp(
+const LEGACY_THEME_OVERRIDE_KEY_PATTERN = new RegExp(
   `^(?:(${COLOR_ROLES.join('|')})\\.(base|${SHADE_STEPS_STR.join('|')})|semantic\\.(?:success|warning|error|info)(?:\\.base)?)$`,
+);
+const V2_OVERRIDE_KEY_PATTERN = new RegExp(
+  `^(?:(?:primary|secondary|accent|neutral)\\.(?:base|${SHADE_STEPS_STR.join('|')})|semantic\\.(?:success|warning|error|info)\\.base|(?:background|surface)\\.base)$`,
 );
 
 function isHex(value: unknown): value is string {
@@ -120,9 +130,18 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 const MAX_OVERRIDES = 256;
 
-function validateThemeOverrides(extensions: Record<string, unknown> | undefined): string[] {
-  if (!extensions?.['themeOverrides']) return [];
-  const themeOverrides = extensions['themeOverrides'];
+function validateV2OverrideMap(overrides: Record<string, string>, location: string): string[] {
+  const errors: string[] = [];
+  for (const [key, color] of Object.entries(overrides)) {
+    if (!V2_OVERRIDE_KEY_PATTERN.test(key)) errors.push(`invalid V2 ${location} key: ${key}`);
+    if (!isHex(color)) errors.push(`V2 ${location} ${key} must be a hex color`);
+  }
+  return errors;
+}
+
+function validateThemeOverrides(extensions: Record<string, unknown> | undefined, version: 1 | 2): string[] {
+  const themeOverrides = extensions?.['themeOverrides'];
+  if (themeOverrides === undefined || (version === 1 && !themeOverrides)) return [];
   if (!isObject(themeOverrides)) return ['extensions.themeOverrides must be an object'];
   const errors: string[] = [];
   for (const [theme, overrides] of Object.entries(themeOverrides)) {
@@ -133,7 +152,8 @@ function validateThemeOverrides(extensions: Record<string, unknown> | undefined)
     if (!isObject(overrides)) { errors.push(`themeOverrides.${theme} must be an object`); continue; }
     if (Object.keys(overrides).length > MAX_OVERRIDES) errors.push(`themeOverrides.${theme} has too many tokens`);
     for (const [key, color] of Object.entries(overrides)) {
-      if (!OVERRIDE_KEY_PATTERN.test(key)) errors.push(`invalid ${theme} theme override key: ${key}`);
+      const pattern = version === 2 ? V2_OVERRIDE_KEY_PATTERN : LEGACY_THEME_OVERRIDE_KEY_PATTERN;
+      if (!pattern.test(key)) errors.push(`invalid ${theme} theme override key: ${key}`);
       if (!isHex(color)) errors.push(`theme override ${theme}.${key} must be a hex color`);
     }
   }

@@ -160,6 +160,9 @@ describe('V2 canonical scalar token exports', () => {
     expect(figmaDocument).toHaveProperty('variables.light.primary/700.sourceColor.colorSpace', 'DISPLAY_P3');
     expect(figmaDocument).toHaveProperty('variables.light.semantic/error.sourceColor.colorSpace', 'DISPLAY_P3');
     expect(figmaDocument).toHaveProperty('variables.light.surface.sourceColor.colorSpace', 'DISPLAY_P3');
+    const p3Components = light.displayP3.roles.primary[700].match(/^color\(display-p3\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\)$/)!.slice(1).map(Number);
+    expect(figmaDocument).toHaveProperty('variables.light.primary/700.value', light.roles.primary[700]);
+    expect(figmaDocument).toHaveProperty('variables.light.primary/700.sourceColor.components', p3Components);
     expect(dark.roles.primary[700]).toBe('#234567');
     expect(dark.displayP3.roles.primary[700]).toBe(convertColorSpace('#234567', 'srgb', 'display-p3'));
     const darkCss = exportDesignSystem(darkConfig, darkLight, 'css-variables').body as string;

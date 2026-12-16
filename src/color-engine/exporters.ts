@@ -184,6 +184,9 @@ function designTokens(config: DesignSystemConfigV1, light: Palette | PaletteV2, 
 
 function figmaTokens(config: DesignSystemConfigV1, light: Palette | PaletteV2, dark: Palette | PaletteV2): string {
   if ('engineVersion' in light) {
+    // `value` is the interoperable sRGB fallback consumed by existing importers.
+    // `sourceColor` is supplementary P3 metadata; this interchange format does
+    // not claim that Figma Variables API values are native Display P3 colors.
     const variables = (palette: PaletteV2) => Object.fromEntries(allEntries(palette).map(([name, value]) => {
       const components = displayP3Components(displayP3ForEntry(palette, name) ?? '');
       return [name.replaceAll('.', '/'), { type: 'COLOR', value, ...(components ? { sourceColor: { colorSpace: 'DISPLAY_P3', components } } : {}) }];

@@ -11,6 +11,7 @@ import {
   generatePalette as sharedGeneratePalette,
   generateDarkPalette as sharedGenerateDarkPalette,
   resolveEngineVersion,
+  convertColorSpace,
   type PaletteConfig,
 } from '@dr/color-engine';
 import { describe, expect, it } from 'vitest';
@@ -22,7 +23,7 @@ import {
   parseConfigShared,
   validateConfigShared,
 } from './engine-bridge.js';
-import type { DesignSystemConfigV1 } from './types.js';
+import { SHADE_STEPS, type DesignSystemConfigV1 } from './types.js';
 import type { PaletteV2 } from './types.js';
 import { generatePalette as generateLegacyPalette } from './color-engine.js';
 
@@ -133,8 +134,9 @@ describe('validateConfigShared', () => {
     const themes = Object.fromEntries(['light', 'dark'].map((theme) => [theme, {
       'primary.base': '#123456', 'primary.50': '#123456', 'secondary.950': '#123456',
       'accent.500': '#123456', 'neutral.900': '#123456',
-      'semantic.success': '#123456', 'semantic.warning.base': '#123456',
-      'semantic.error': '#123456', 'semantic.info.base': '#123456',
+      'semantic.success.base': '#123456', 'semantic.warning.base': '#123456',
+      'semantic.error.base': '#123456', 'semantic.info.base': '#123456',
+      'background.base': '#123456', 'surface.base': '#123456',
     }]));
     expect(validateConfigShared({ ...v2Config(), extensions: { colorEngineVersion: 2, themeOverrides: themes } }).valid).toBe(true);
   });
@@ -144,11 +146,25 @@ describe('validateConfigShared', () => {
     { key: 'unknown.500', color: '#123456' },
     { key: 'semantic.purple', color: '#123456' },
     { key: 'semantic.success.500', color: '#123456' },
+    { key: 'semantic.success', color: '#123456' },
+    { key: 'success.500', color: '#123456' },
+    { key: 'text.700', color: '#123456' },
+    { key: 'border.500', color: '#123456' },
+    { key: 'surface.500', color: '#123456' },
+    { key: 'background.500', color: '#123456' },
     { key: 'primary.500', color: 'not-a-color' },
   ])('rejects malformed saved theme override $key', ({ key, color }) => {
     const result = validateConfigShared({
       ...v2Config(),
       extensions: { colorEngineVersion: 2, themeOverrides: { dark: { [key]: color } } },
+    });
+    expect(result.valid).toBe(false);
+  });
+
+  it.each([null, false, 0, ''])('rejects malformed V2 themeOverrides containers: %s', (themeOverrides) => {
+    const result = validateConfigShared({
+      ...v2Config(),
+      extensions: { colorEngineVersion: 2, themeOverrides },
     });
     expect(result.valid).toBe(false);
   });
@@ -336,7 +352,6 @@ describe('applyPaletteV2Overrides', () => {
       'semantic.warning.base': '#456789',
       'background.base': '#56789a',
       'surface.base': '#6789ab',
-      'success.500': '#789abc',
     });
 
     expect(result.roles.primary[600]).toBe('#123456');
@@ -346,6 +361,60 @@ describe('applyPaletteV2Overrides', () => {
     expect(result.tokens).toEqual({ background: '#56789a', surface: '#6789ab' });
     expect(result.roles).not.toHaveProperty('success');
     expect(result.semantic).not.toHaveProperty('500');
+  });
+
+  it('validates and applies every supported global V2 override, including matching P3 output', () => {
+    const overrides: Record<string, string> = {
+      ...Object.fromEntries((['primary', 'secondary', 'accent', 'neutral'] as const).flatMap((role, roleIndex) => [
+        [`${role}.base`, `#${(roleIndex + 1).toString().repeat(6)}`],
+        ...SHADE_STEPS.map((shade, shadeIndex) => [`${role}.${shade}`, `#${((roleIndex + 5 + shadeIndex) % 10).toString().repeat(6)}`]),
+      ])),
+      ...Object.fromEntries((['success', 'warning', 'error', 'info'] as const).map((name, index) => [`semantic.${name}.base`, `#${(index + 1).toString().repeat(6)}`])),
+      'background.base': '#abc123',
+      'surface.base': '#def456',
+    };
+    const raw = v2Config({ overrides });
+    expect(validateConfigShared(raw).valid).toBe(true);
+    const config = parseConfigShared(raw);
+    const light = generatePaletteShared(config);
+    const result = light as PaletteV2;
+
+    for (const [path, value] of Object.entries(overrides)) {
+      const [namespace, key] = path.split('.');
+      if (namespace === 'semantic') expect(result.semantic[key as keyof PaletteV2['semantic']], path).toBe(value);
+      else if (namespace === 'background' || namespace === 'surface') expect(result.tokens[namespace], path).toBe(value);
+      else if (namespace && ['primary', 'secondary', 'accent', 'neutral'].includes(namespace)) {
+        const role = namespace as keyof PaletteV2['roles'];
+        if (key === 'base') expect(result.roles[role].base, path).toBe(value);
+        else expect(result.roles[role][Number(key) as keyof PaletteV2['roles'][typeof role]], path).toBe(value);
+      }
+    }
+    expect(result.displayP3.roles.primary[600]).toBe(convertColorSpace(overrides['primary.600']!, 'srgb', 'display-p3'));
+    expect(result.displayP3.semantic.success).toBe(convertColorSpace(overrides['semantic.success.base']!, 'srgb', 'display-p3'));
+    expect(result.displayP3.tokens.background).toBe(convertColorSpace(overrides['background.base']!, 'srgb', 'display-p3'));
+  });
+
+  it('applies light and dark scalar and role theme overrides independently', () => {
+    const config = parseConfigShared(v2Config({
+      extensions: {
+        colorEngineVersion: 2,
+        themeOverrides: {
+          light: { 'primary.700': '#123456', 'semantic.success.base': '#234567', 'background.base': '#345678', 'surface.base': '#456789' },
+          dark: { 'neutral.800': '#56789a', 'semantic.error.base': '#6789ab', 'background.base': '#789abc', 'surface.base': '#89abcd' },
+        },
+      },
+    }));
+    const light = generatePaletteShared(config) as PaletteV2;
+    const dark = generateDarkPaletteShared(light, config) as PaletteV2;
+    expect(light.roles.primary[700]).toBe('#123456');
+    expect(light.semantic.success).toBe('#234567');
+    expect(light.tokens).toEqual({ background: '#345678', surface: '#456789' });
+    expect(dark.roles.neutral[800]).toBe('#56789a');
+    expect(dark.semantic.error).toBe('#6789ab');
+    expect(dark.tokens).toEqual({ background: '#789abc', surface: '#89abcd' });
+    expect(light.semantic.error).not.toBe('#6789ab');
+    expect(dark.semantic.success).not.toBe('#234567');
+    expect(dark.displayP3.semantic.error).toBe(convertColorSpace('#6789ab', 'srgb', 'display-p3'));
   });
 
   it('does not mutate its V2 palette input', () => {

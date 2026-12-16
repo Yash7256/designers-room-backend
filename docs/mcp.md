@@ -230,6 +230,12 @@ and editable variables. It does not write directly into a Figma file. Direct
 Figma Variables API access would require file-level Figma scopes, which this
 integration does not request.
 
+For V2 palettes, each exported Figma variable's `value` remains an sRGB hex
+fallback. The optional `sourceColor` field carries supplementary Display P3
+components for importers that understand this extension. This metadata does not
+make the variable value a native Display P3 Figma variable; existing importers
+that read only `value` continue to receive the sRGB fallback.
+
 ## Safety notes
 
 - Tool inputs are validated with the same config validator used by the API.
