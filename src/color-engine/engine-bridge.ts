@@ -23,7 +23,6 @@ import {
   PaletteEngineError,
   resolveEngineVersion,
   validateConfig as sharedValidateConfig,
-  parseConfig as sharedParseConfig,
   convertColorSpace,
   type PaletteConfig,
 } from '@dr/color-engine';
@@ -31,13 +30,10 @@ import type { ConfigValidationResult } from './config.js';
 import {
   generatePalette as legacyGeneratePalette,
   generateDarkTheme as legacyGenerateDarkTheme,
-  applyOverrides,
 } from './color-engine.js';
 import {
   SHADE_STEPS,
   COLOR_ROLES,
-  type ColorRole,
-  type ColorScale,
   type DesignSystemConfigV1,
   type Palette,
   type PaletteV2,
@@ -165,86 +161,6 @@ function validateThemeOverrides(extensions: Record<string, unknown> | undefined,
 // ---------------------------------------------------------------------------
 // GeneratedPalette → Palette mapping
 // ---------------------------------------------------------------------------
-
-/**
- * Maps the shared engine's GeneratedPalette (which has only the four scale
- * roles + semantic) to the backend's wider Palette shape (12 roles including
- * surface/background/text/border).
- *
- * The semantic roles, surface, background, text and border colours are derived
- * from the generated palette when not present as direct scale roles.
- */
-function mapSharedPaletteToBackend(
-  shared: ReturnType<typeof sharedGeneratePalette>,
-  config: DesignSystemConfigV1,
-  mode: 'light' | 'dark',
-): Palette {
-  // Build the four canonical scale roles directly from the shared engine.
-  const roles: Partial<Record<ColorRole, ColorScale>> = {};
-
-  for (const role of ['primary', 'secondary', 'accent', 'neutral'] as const) {
-    const scale = shared[role];
-    // The shared engine Scale is Record<Shade, string> (no `base` key).
-    // We derive `base` from the config override or the 500 shade.
-    const baseHex =
-      config.overrides[`${role}.base`] ??
-      scale[500];
-    roles[role] = {
-      base: baseHex,
-      ...SHADE_STEPS.reduce<Record<number, string>>((acc, shade) => {
-        acc[shade] = scale[shade];
-        return acc;
-      }, {}),
-    } as ColorScale;
-  }
-
-  // Map semantic colours to their own pseudo-scales (single colour, mirrored
-  // across all shades) so the exporters can iterate COLOR_ROLES uniformly.
-  const semanticToRole: Record<string, ColorRole> = {
-    success: 'success',
-    warning: 'warning',
-    error: 'error',
-    info: 'info',
-  };
-  for (const [semName, role] of Object.entries(semanticToRole)) {
-    const hex = shared.semantic[semName as keyof typeof shared.semantic];
-    const scale: Partial<ColorScale> = { base: hex };
-    for (const shade of SHADE_STEPS) scale[shade] = hex;
-    roles[role as ColorRole] = scale as ColorScale;
-  }
-
-  // Surface and background: derive from the shared palette meta.
-  const bgHex = shared.meta.background;
-  const surfaceHex = shared.meta.surface;
-
-  for (const [role, hex] of [['background', bgHex], ['surface', surfaceHex]] as const) {
-    const scale: Partial<ColorScale> = { base: hex };
-    for (const shade of SHADE_STEPS) scale[shade] = hex;
-    roles[role as ColorRole] = scale as ColorScale;
-  }
-
-  // Text and border: derive neutral-tinted values from neutral scale.
-  const neutral = shared.neutral;
-  const textHex = mode === 'dark' ? neutral[100] : neutral[900];
-  const borderHex = mode === 'dark' ? neutral[700] : neutral[200];
-
-  for (const [role, hex] of [['text', textHex], ['border', borderHex]] as const) {
-    const scale: Partial<ColorScale> = { base: hex };
-    for (const shade of SHADE_STEPS) scale[shade] = hex;
-    roles[role as ColorRole] = scale as ColorScale;
-  }
-
-  return {
-    roles: roles as Record<ColorRole, ColorScale>,
-    meta: {
-      schemaVersion: 1,
-      harmonyMode: config.harmonyMode as Palette['meta']['harmonyMode'],
-      neutralTint: config.neutralTint,
-      locks: config.locks as Palette['meta']['locks'],
-      theme: mode,
-    },
-  };
-}
 
 /** Stage 1 canonical V2 mapping; scalar engine values stay scalar. */
 export function mapSharedPaletteToBackendV2(
