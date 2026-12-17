@@ -8,6 +8,7 @@ import type { DesignSystemsRepository } from '../design-systems/design-systems.r
 import type { DesignSystemRecord } from '../design-systems/dto/design-system.dto.js';
 import { generatePaletteShared } from '../color-engine/engine-bridge.js';
 import { ExportsService } from './exports.service.js';
+import * as exporters from '../color-engine/exporters.js';
 
 const config: DesignSystemConfigV1 = {
   schemaVersion: 1,
@@ -116,5 +117,18 @@ describe('ExportsService', () => {
       suggestedAction: expect.any(String),
     } });
     expect(JSON.stringify((error as HttpException).getResponse())).not.toContain('not-a-color');
+  });
+
+  it('classifies an unexpected serializer failure as HTTP 500 and hides its cause', async () => {
+    const serializer = vi.spyOn(exporters, 'exportDesignSystem').mockImplementationOnce(() => {
+      throw new Error('private serializer path /srv/internal.ts');
+    });
+    const error = await service.export('system-1', 'user-1', 'css', request).catch((cause: unknown) => cause);
+    serializer.mockRestore();
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(500);
+    const response = (error as HttpException).getResponse();
+    expect(response).toMatchObject({ diagnostic: { code: 'PALETTE_UNEXPECTED_FAILURE', category: 'export-failure' } });
+    expect(JSON.stringify(response)).not.toContain('/srv/internal.ts');
   });
 });

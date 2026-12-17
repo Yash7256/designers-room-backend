@@ -225,6 +225,20 @@ describe('McpController', () => {
     expect(JSON.stringify(result)).not.toContain('stack');
   });
 
+  it('returns safe structured diagnostics for unexpected MCP engine failures', async () => {
+    const { controller, systems, request, response } = makeController();
+    systems.getOwned.mockRejectedValueOnce(new Error('secret path /srv/private.ts'));
+    const result = await call(controller, request, response, {
+      jsonrpc: '2.0', id: 102, method: 'tools/call',
+      params: { name: 'get_color_tokens', arguments: { id: 'system-1', theme: 'light' } },
+    });
+    expect(result.result.isError).toBe(true);
+    expect(result.result.structuredContent.diagnostic).toMatchObject({
+      code: 'PALETTE_UNEXPECTED_FAILURE', category: 'generation-failure', stage: 'candidate-generation', engineVersion: 2,
+    });
+    expect(JSON.stringify(result)).not.toContain('/srv/private.ts');
+  });
+
   it('updates a palette with an expected revision and mcp edit source', async () => {
     const { controller, systems, request, response } = makeController();
     systems.update.mockResolvedValue({ record: makeRecord({ revision: 5 }), latestVersionNo: 2 });

@@ -23,3 +23,18 @@ export function safePaletteDiagnostic(diagnostic: PaletteFailureDiagnostic): Pal
   const text = safeText[diagnostic.code] ?? { message: 'The palette operation could not be completed.', action: 'Retry. If it continues, contact support.' };
   return { ...diagnostic, message: text.message, suggestedAction: text.action };
 }
+
+/** User-correctable configuration diagnostics are client errors; unclassified failures are server errors. */
+export function paletteDiagnosticHttpStatus(diagnostic: PaletteFailureDiagnostic): 400 | 500 {
+  switch (diagnostic.code) {
+    case 'PALETTE_INVALID_INPUT':
+    case 'PALETTE_UNSUPPORTED_CONFIGURATION':
+    case 'PALETTE_UNSUPPORTED_ENGINE_VERSION':
+    case 'PALETTE_INVALID_OVERRIDE':
+    case 'PALETTE_CONSTRAINT_UNSATISFIED':
+    case 'PALETTE_CANDIDATES_REJECTED':
+      return 400;
+    default:
+      return 500;
+  }
+}

@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PaletteEngineError } from '@dr/color-engine';
-import { safePaletteDiagnostic } from '../../color-engine/safe-diagnostic.js';
+import { paletteDiagnosticHttpStatus, safePaletteDiagnostic } from '../../color-engine/safe-diagnostic.js';
 import type { Response } from 'express';
 
 interface PrismaKnownError {
@@ -40,8 +40,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (response.headersSent) return;
 
     if (exception instanceof PaletteEngineError) {
-      this.logger.warn(`Palette request rejected (${exception.diagnostic.code}) at ${exception.diagnostic.stage}`);
-      response.status(HttpStatus.BAD_REQUEST).json({ statusCode: HttpStatus.BAD_REQUEST, diagnostic: safePaletteDiagnostic(exception.diagnostic) });
+      const status = paletteDiagnosticHttpStatus(exception.diagnostic);
+      const diagnostic = safePaletteDiagnostic(exception.diagnostic);
+      if (status === HttpStatus.INTERNAL_SERVER_ERROR) this.logger.error(`Palette operation failed (${diagnostic.code}) at ${diagnostic.stage}`, exception.cause instanceof Error ? exception.cause.stack : exception.stack);
+      else this.logger.warn(`Palette request rejected (${diagnostic.code}) at ${diagnostic.stage}`);
+      response.status(status).json({ statusCode: status, diagnostic });
       return;
     }
 
@@ -75,8 +78,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // ── NestJS HTTP exceptions ───────────────────────────────────────────────
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
-      if (status >= 500 && this.config?.get<string>('NODE_ENV') === 'production') {
+      if (status >= 500) {
         this.logger.error('Server error', exception as never);
+        const body = exception.getResponse();
+        const diagnostic = typeof body === 'object' && body !== null && 'diagnostic' in body
+          ? (body as { diagnostic?: unknown }).diagnostic
+          : undefined;
+        if (typeof diagnostic === 'object' && diagnostic !== null && 'code' in diagnostic) {
+          response.status(status).json({ statusCode: status, diagnostic: safePaletteDiagnostic(diagnostic as Parameters<typeof safePaletteDiagnostic>[0]) });
+          return;
+        }
         response.status(status).json({
           statusCode: status,
           message: 'Internal server error',

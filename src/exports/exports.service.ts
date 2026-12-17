@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PaletteEngineError, toPaletteFailureDiagnostic } from '@dr/color-engine';
 import { AuditService } from '../auth/audit.service.js';
 import { generatePaletteShared, parseConfigShared } from '../color-engine/engine-bridge.js';
-import { safePaletteDiagnostic } from '../color-engine/safe-diagnostic.js';
+import { paletteDiagnosticHttpStatus, safePaletteDiagnostic } from '../color-engine/safe-diagnostic.js';
 import { exportDesignSystem, exportFilename } from '../color-engine/exporters.js';
 import type { CanonicalExportFormat, ExportFormat, ExportRequestFormat, ExportResult } from '../color-engine/types.js';
 import { requestContext } from '../common/http/request-context.js';
@@ -84,8 +84,10 @@ export class ExportsService {
         ? error.diagnostic
         : toPaletteFailureDiagnostic(error, { stage: 'export', category: 'export-failure' });
       const diagnostic = safePaletteDiagnostic(rawDiagnostic);
-      this.logger.error(`Palette export failed (${diagnostic.code})`, error instanceof Error ? (error.cause instanceof Error ? error.cause.stack : error.stack) : undefined);
-      throw new HttpException({ diagnostic }, HttpStatus.BAD_REQUEST);
+      const status = paletteDiagnosticHttpStatus(diagnostic);
+      if (status === HttpStatus.INTERNAL_SERVER_ERROR) this.logger.error(`Palette export failed (${diagnostic.code})`, error instanceof Error ? (error.cause instanceof Error ? error.cause.stack : error.stack) : undefined);
+      else this.logger.warn(`Palette export rejected (${diagnostic.code})`);
+      throw new HttpException({ diagnostic }, status);
     }
     const responseFormat = canonicalFormat(resolvedFormat);
     await this.repository.recordExport(userId, id, responseFormat);
