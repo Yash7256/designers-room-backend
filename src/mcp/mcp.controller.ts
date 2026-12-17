@@ -7,6 +7,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Logger,
   NotFoundException,
   Post,
   Req,
@@ -16,7 +17,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
-import { PaletteEngineError } from '@dr/color-engine';
+import { PaletteEngineError, toPaletteFailureDiagnostic } from '@dr/color-engine';
 import { Public } from '../auth/decorators/public.decorator.js';
 import {
   checkContrast,
@@ -29,6 +30,7 @@ import {
   validateConfigShared,
 } from '../color-engine/engine-bridge.js';
 import { exportDesignSystem } from '../color-engine/exporters.js';
+import { safePaletteDiagnostic } from '../color-engine/safe-diagnostic.js';
 import {
   CONFIG_LOCK_ROLES,
   COLOR_ROLES,
@@ -455,6 +457,7 @@ function errorMessage(error: unknown): string {
 @Public()
 @UseGuards(McpAuthGuard)
 export class McpController {
+  private readonly logger = new Logger(McpController.name);
   constructor(
     private readonly systems: DesignSystemsService,
     private readonly config: ConfigService,
@@ -566,20 +569,32 @@ export class McpController {
       };
     } catch (error) {
       if (error instanceof PaletteEngineError) {
+        const diagnostic = safePaletteDiagnostic(error.diagnostic);
         return {
           jsonrpc: '2.0',
           id: id ?? null,
           result: {
             isError: true,
-            content: [{ type: 'text', text: error.message }],
-            structuredContent: { diagnostic: error.diagnostic },
+            content: [{ type: 'text', text: `${diagnostic.message} ${diagnostic.suggestedAction}` }],
+            structuredContent: { diagnostic },
           },
         };
       }
+      const diagnostic = error instanceof ToolInputError
+        ? { schemaVersion: 1, code: 'PALETTE_INVALID_INPUT', category: 'invalid-input', message: 'The palette request contains invalid input.', stage: 'input-validation', recoverable: true, suggestedAction: 'Correct the highlighted request fields and try again.' } as const
+        : error instanceof ConflictException || error instanceof NotFoundException || error instanceof UnauthorizedException || error instanceof BadRequestException
+          ? undefined
+          : toPaletteFailureDiagnostic(error, { stage: 'candidate-generation', engineVersion: 2 });
+      const safeDiagnostic = diagnostic && 'schemaVersion' in diagnostic ? safePaletteDiagnostic(diagnostic) : undefined;
+      if (safeDiagnostic && !(error instanceof ToolInputError)) this.logger.error(`MCP palette operation failed (${safeDiagnostic.code})`, error instanceof Error ? error.stack : undefined);
       return {
         jsonrpc: '2.0',
         id: id ?? null,
-        result: { isError: true, content: [{ type: 'text', text: errorMessage(error) }] },
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: error instanceof ToolInputError ? errorMessage(error) : safeDiagnostic ? `${safeDiagnostic.message} ${safeDiagnostic.suggestedAction}` : errorMessage(error) }],
+          ...(safeDiagnostic ? { structuredContent: { diagnostic: safeDiagnostic } } : {}),
+        },
       };
     }
   }

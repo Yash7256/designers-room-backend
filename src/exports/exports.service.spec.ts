@@ -105,4 +105,16 @@ describe('ExportsService', () => {
       NotFoundException,
     );
   });
+
+  it('returns a safe structured diagnostic for invalid palette export input', async () => {
+    repository.findOwned.mockResolvedValueOnce(record({ ...config, baseColors: { ...config.baseColors, primary: 'not-a-color' } } as never));
+    const error = await service.export('system-1', 'user-1', 'css', request).catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(400);
+    expect((error as HttpException).getResponse()).toMatchObject({ diagnostic: {
+      code: 'PALETTE_INVALID_INPUT', category: 'invalid-input', stage: 'input-validation',
+      suggestedAction: expect.any(String),
+    } });
+    expect(JSON.stringify((error as HttpException).getResponse())).not.toContain('not-a-color');
+  });
 });

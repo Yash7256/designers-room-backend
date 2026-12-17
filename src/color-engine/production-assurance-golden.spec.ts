@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import fixture from '@dr/color-engine/fixtures/production-assurance.golden.json' with { type: 'json' };
 import { generateDarkPaletteShared, generatePaletteShared, parseConfigShared } from './engine-bridge.js';
 import { SHADE_STEPS } from './types.js';
 
-const fixturePath = resolve(import.meta.dirname, './fixtures/production-assurance.golden.json');
-const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as Golden;
+const fixturePath = fileURLToPath(import.meta.resolve('@dr/color-engine/fixtures/production-assurance.golden.json'));
 
 type Golden = {
   schemaVersion: number;

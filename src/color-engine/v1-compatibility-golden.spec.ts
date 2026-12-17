@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { generateDarkPaletteShared, generatePaletteShared, parseConfigShared } from './engine-bridge.js';
 import { exportDesignSystem } from './exporters.js';
-import { SHADE_STEPS, type DesignSystemConfigV1 } from './types.js';
+import { COLOR_ROLES, SHADE_STEPS, type DesignSystemConfigV1, type Palette } from './types.js';
 
 const fixturePath = resolve(import.meta.dirname, './fixtures/v1-compatibility.golden.json');
 const formats = ['css-variables', 'tailwind-v4', 'tailwind-v3', 'design-tokens', 'figma', 'png', 'pdf'] as const;
@@ -23,7 +23,7 @@ const configs: Array<{ id: string; config: DesignSystemConfigV1 }> = [
   },
 ];
 
-type Snapshot = { config: DesignSystemConfigV1; tokens: Record<'light' | 'dark', Record<string, string>>; exportSha256: Record<string, string> };
+type Snapshot = { config: DesignSystemConfigV1; tokens: Record<'light' | 'dark', Record<string, string>>; exportTokens: Record<'light' | 'dark', Record<string, string>>; exportSha256: Record<string, string> };
 type Fixture = { schemaVersion: number; contract: string; cases: Record<string, Snapshot> };
 
 function canonical(palette: ReturnType<typeof generatePaletteShared>): Record<string, string> {
@@ -39,6 +39,58 @@ function canonical(palette: ReturnType<typeof generatePaletteShared>): Record<st
   return tokens;
 }
 
+function legacyExportTokens(palette: Palette): Record<string, string> {
+  return Object.fromEntries(COLOR_ROLES.flatMap((role) => [
+    [`${role}.base`, palette.roles[role].base],
+    ...SHADE_STEPS.map((shade) => [`${role}.${shade}`, palette.roles[role][shade]]),
+  ]));
+}
+
+function parseLegacyExport(source: string, format: (typeof formats)[number], theme: 'light' | 'dark'): Record<string, string> {
+  if (format === 'css-variables' || format === 'tailwind-v4') {
+    const selector = format === 'css-variables' ? (theme === 'light' ? ':root' : '.dark') : (theme === 'light' ? '@theme' : '.dark');
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const body = source.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1];
+    if (!body) throw new Error(`missing ${format} ${theme} block`);
+    return Object.fromEntries([...body.matchAll(/--color-([\w-]+):\s*(#[\da-f]{6});/gi)].map((match) => {
+      const separator = match[1]!.lastIndexOf('-');
+      return [`${match[1]!.slice(0, separator)}.${match[1]!.slice(separator + 1)}`, match[2]!.toLowerCase()];
+    }));
+  }
+  if (format === 'tailwind-v3') {
+    const marker = theme === 'light' ? 'colors: {' : 'dark: {\n      colors: {';
+    const markerStart = source.indexOf(marker);
+    if (markerStart < 0) throw new Error(`missing Tailwind v3 ${theme} block`);
+    const open = source.indexOf('{', markerStart);
+    let depth = 0;
+    let end = open;
+    for (; end < source.length; end += 1) {
+      if (source[end] === '{') depth += 1;
+      else if (source[end] === '}' && --depth === 0) break;
+    }
+    const entries: Array<[string, string]> = [];
+    const body = source.slice(open + 1, end);
+    for (const roleMatch of body.matchAll(/'([\w-]+)'\s*:\s*\{([\s\S]*?)\n\s{6}\},/g)) {
+      const role = roleMatch[1]!;
+      const roleBody = roleMatch[2]!;
+      const base = roleBody.match(/DEFAULT:\s*'(#[\da-f]{6})'/i)?.[1];
+      if (base) entries.push([`${role}.base`, base.toLowerCase()]);
+      for (const shade of roleBody.matchAll(/'(\d+)':\s*'(#[\da-f]{6})'/gi)) entries.push([`${role}.${shade[1]}`, shade[2]!.toLowerCase()]);
+    }
+    return Object.fromEntries(entries);
+  }
+
+  const document = JSON.parse(source) as Record<string, any>;
+  const themeTokens = format === 'design-tokens' ? document.color?.[theme] : document.variables?.[theme];
+  if (!themeTokens) throw new Error(`missing ${format} ${theme} tokens`);
+  if (format === 'figma') {
+    return Object.fromEntries(Object.entries(themeTokens).map(([path, token]) => [path.replaceAll('/', '.'), (token as { value: string }).value.toLowerCase()]));
+  }
+  return Object.fromEntries(Object.entries(themeTokens).flatMap(([role, shades]) =>
+    Object.entries(shades as Record<string, { $value: string }>).map(([shade, token]) => [`${role}.${shade}`, token.$value.toLowerCase()]),
+  ));
+}
+
 function snapshot(config: DesignSystemConfigV1): Snapshot {
   const parsed = parseConfigShared(config);
   const light = generatePaletteShared(parsed);
@@ -47,7 +99,12 @@ function snapshot(config: DesignSystemConfigV1): Snapshot {
     const body = exportDesignSystem(parsed, light, format).body;
     return [format, createHash('sha256').update(body).digest('hex')];
   }));
-  return { config, tokens: { light: canonical(light), dark: canonical(dark) }, exportSha256 };
+  return {
+    config,
+    tokens: { light: canonical(light), dark: canonical(dark) },
+    exportTokens: { light: legacyExportTokens(light), dark: legacyExportTokens(dark) },
+    exportSha256,
+  };
 }
 
 describe('backend V1 compatibility contract', () => {
@@ -62,5 +119,21 @@ describe('backend V1 compatibility contract', () => {
     expect(fixture.contract).toContain('intentionally separate');
     expect(Object.keys(fixture.cases)).toHaveLength(configs.length);
     expect(expected).toEqual(fixture.cases);
+
+    for (const { id, config } of configs) {
+      const resolved = parseConfigShared(config);
+      const light = generatePaletteShared(resolved);
+      const snapshotCase = fixture.cases[id]!;
+      for (const theme of ['light', 'dark'] as const) {
+        if (theme === 'dark' && !resolved.themeModes.dark) continue;
+        for (const format of formats) {
+          // Export API takes the light/base palette and materializes its paired
+          // dark theme internally; pass the base consistently for each theme.
+          const body = exportDesignSystem(resolved, light, format).body;
+          if (Buffer.isBuffer(body)) continue;
+          expect(parseLegacyExport(body, format, theme), `${id} ${format} ${theme}`).toEqual(snapshotCase.exportTokens[theme]);
+        }
+      }
+    }
   });
 });

@@ -7,6 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PaletteEngineError } from '@dr/color-engine';
+import { safePaletteDiagnostic } from '../../color-engine/safe-diagnostic.js';
 import type { Response } from 'express';
 
 interface PrismaKnownError {
@@ -36,6 +38,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // OAuth guards may already have sent a fixed frontend redirect when a
     // provider denies access or state validation fails.
     if (response.headersSent) return;
+
+    if (exception instanceof PaletteEngineError) {
+      this.logger.warn(`Palette request rejected (${exception.diagnostic.code}) at ${exception.diagnostic.stage}`);
+      response.status(HttpStatus.BAD_REQUEST).json({ statusCode: HttpStatus.BAD_REQUEST, diagnostic: safePaletteDiagnostic(exception.diagnostic) });
+      return;
+    }
 
     // ── Prisma known errors ─────────────────────────────────────────────────
     if (isPrismaError(exception)) {
@@ -86,11 +94,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     // ── Unknown errors ───────────────────────────────────────────────────────
     this.logger.error('Unhandled exception', exception as never);
-    const isProduction = this.config?.get<string>('NODE_ENV') === 'production';
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
       statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
-      message: isProduction ? 'Internal server error' : exception instanceof Error ? exception.message : 'Internal server error',
-      ...(!isProduction && exception instanceof Error ? { stack: exception.stack } : {}),
+      message: 'Internal server error',
     });
   }
 }

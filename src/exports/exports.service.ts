@@ -1,8 +1,9 @@
-import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PaletteEngineError, toPaletteFailureDiagnostic } from '@dr/color-engine';
 import { AuditService } from '../auth/audit.service.js';
 import { generatePaletteShared, parseConfigShared } from '../color-engine/engine-bridge.js';
+import { safePaletteDiagnostic } from '../color-engine/safe-diagnostic.js';
 import { exportDesignSystem, exportFilename } from '../color-engine/exporters.js';
 import type { CanonicalExportFormat, ExportFormat, ExportRequestFormat, ExportResult } from '../color-engine/types.js';
 import { requestContext } from '../common/http/request-context.js';
@@ -48,6 +49,7 @@ function startOfUtcDay(now = new Date()): Date {
 
 @Injectable()
 export class ExportsService {
+  private readonly logger = new Logger(ExportsService.name);
   constructor(
     private readonly repository: DesignSystemsRepository,
     private readonly audit: AuditService,
@@ -78,9 +80,11 @@ export class ExportsService {
       const config = parseConfigShared(record.config);
       result = exportDesignSystem(config, generatePaletteShared(config), resolvedFormat);
     } catch (error) {
-      const diagnostic = error instanceof PaletteEngineError
+      const rawDiagnostic = error instanceof PaletteEngineError
         ? error.diagnostic
         : toPaletteFailureDiagnostic(error, { stage: 'export', category: 'export-failure' });
+      const diagnostic = safePaletteDiagnostic(rawDiagnostic);
+      this.logger.error(`Palette export failed (${diagnostic.code})`, error instanceof Error ? (error.cause instanceof Error ? error.cause.stack : error.stack) : undefined);
       throw new HttpException({ diagnostic }, HttpStatus.BAD_REQUEST);
     }
     const responseFormat = canonicalFormat(resolvedFormat);
