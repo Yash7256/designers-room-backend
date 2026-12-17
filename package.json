@@ -27,7 +27,7 @@
     "prisma:migrate": "prisma migrate dev --config prisma7.config.ts"
   },
   "dependencies": {
-    "@dr/color-engine": "github:Yash7256/dr-color-engine#63875ec9c27e6be7de2b75cb01e23c880dc1b16b",
+    "@dr/color-engine": "github:Yash7256/dr-color-engine#b4c92001f720343796e1309c275eac04e6520511",
     "@nestjs/common": "^12.0.1",
     "@nestjs/config": "^12.0.1",
     "@nestjs/core": "^12.0.1",
@@ -85,7 +85,7 @@
     "@prisma/engines@7.10.1": true,
     "@scarf/scarf@1.4.0": true,
     "prisma@7.10.1": true,
-    "github:Yash7256/dr-color-engine#63875ec9c27e6be7de2b75cb01e23c880dc1b16b": true
+    "github:Yash7256/dr-color-engine#b4c92001f720343796e1309c275eac04e6520511": true
   },
   "overrides": {
     "effect": "3.22.5"
