@@ -464,36 +464,19 @@ describe('V2 role base overrides are scalar aliases', () => {
       { config: combined, expectedBases: () => baseValues },
     ];
 
-    const withoutRoleBaseOverrides = (config: DesignSystemConfigV1): DesignSystemConfigV1 => {
-      const overrides = { ...config.overrides };
-      for (const role of roles) delete overrides[`${role}.base`];
-      const raw = config.extensions?.['themeOverrides'];
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...config, overrides };
-      const themes = { ...(raw as Record<string, Record<string, string>>) };
-      for (const theme of ['light', 'dark']) {
-        if (!themes[theme]) continue;
-        themes[theme] = { ...themes[theme] };
-        for (const role of roles) delete themes[theme][`${role}.base`];
-      }
-      return { ...config, overrides, extensions: { ...config.extensions, themeOverrides: themes } };
-    };
-
     for (const { config: raw, expectedBases } of cases) {
       const config = parseConfigShared(raw);
       const light = asV2(generatePaletteShared(config));
       const dark = asV2(generateDarkPaletteShared(light, config));
-      const baselineConfigForCase = parseConfigShared(withoutRoleBaseOverrides(raw));
-      const baselineLightForCase = asV2(generatePaletteShared(baselineConfigForCase));
-      const baselineDarkForCase = asV2(generateDarkPaletteShared(baselineLightForCase, baselineConfigForCase));
       for (const theme of ['light', 'dark'] as const) {
         const actual = theme === 'light' ? light : dark;
-        const baseline = theme === 'light' ? baselineLightForCase : baselineDarkForCase;
+        const canonical = sharedGeneratePalette(config as unknown as PaletteConfig, 0, theme);
         const aliases = expectedBases(theme);
         for (const role of roles) {
           for (const shade of [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950] as const) {
-            expect(actual.roles[role][shade], `${theme} ${role}.${shade}`).toBe(baseline.roles[role][shade]);
+            expect(actual.roles[role][shade], `${theme} ${role}.${shade} overrides=${JSON.stringify(raw.overrides)} theme=${JSON.stringify(raw.extensions?.['themeOverrides'])}`).toBe(canonical[role][shade]);
           }
-          expect(actual.roles[role].base).toBe(aliases[`${role}.base`] ?? baseline.roles[role][500]);
+          expect(actual.roles[role].base).toBe(aliases[`${role}.base`] ?? canonical[role][500]);
         }
       }
       if (raw === combined) {
