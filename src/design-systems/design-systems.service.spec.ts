@@ -126,6 +126,7 @@ describe('DesignSystemsService', () => {
       },
       extensions: {
         colorEngineVersion: 2,
+        generationSeed: 17,
         unrelated: { marker, enabled: true, values: ['one', 2, false] },
         themeOverrides: {
           light: {
@@ -163,6 +164,7 @@ describe('DesignSystemsService', () => {
       expect(retrievedCreated.config, `created ${harmonyMode}`).toEqual(createdExpected);
       expect(retrievedCreated.config.engineVersion).toBe(2);
       expect(retrievedCreated.config.extensions?.['colorEngineVersion']).toBe(2);
+      expect(retrievedCreated.config.extensions?.['generationSeed']).toBe(17);
       expect(retrievedCreated.config.harmonyMode).toBe(harmonyMode);
 
       const updatedConfig = v2PersistenceConfig(harmonyMode, `updated-${harmonyMode}`);
@@ -173,6 +175,7 @@ describe('DesignSystemsService', () => {
       expect(retrievedUpdated.config, `updated ${harmonyMode}`).toEqual(updatedExpected);
       expect(retrievedUpdated.config.engineVersion).toBe(2);
       expect(retrievedUpdated.config.extensions?.['colorEngineVersion']).toBe(2);
+      expect(retrievedUpdated.config.extensions?.['generationSeed']).toBe(17);
       expect(retrievedUpdated.config.extensions?.['unrelated']).toEqual({ marker: `updated-${harmonyMode}`, enabled: true, values: ['one', 2, false] });
       expect(roundTripRepository.update).toHaveBeenCalledTimes(index + 1);
     }

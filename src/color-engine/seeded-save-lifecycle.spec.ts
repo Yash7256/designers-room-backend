@@ -62,7 +62,7 @@ describe('seeded palette save lifecycle', () => {
       themed[theme]['background.base'] = palette.meta.background;
       themed[theme]['surface.base'] = palette.meta.surface;
     }
-    const materialized = { ...base, extensions: { colorEngineVersion: 2, themeOverrides: themed } };
+    const materialized = { ...base, extensions: { colorEngineVersion: 2, generationSeed: 7, themeOverrides: themed } };
     let stored: DesignSystemRecord | null = null;
     const repository = {
       slugExists: vi.fn(async () => false),
@@ -80,6 +80,7 @@ describe('seeded palette save lifecycle', () => {
     );
     await service.create('user', { name: 'Seeded', config: materialized }, { });
     const retrieved = await service.getOwned('saved', 'user');
+    expect(retrieved.config.extensions?.['generationSeed']).toBe(7);
     const config = parseConfigShared(JSON.parse(JSON.stringify(retrieved.config)));
     const savedLight = asV2(generatePaletteShared(config));
     const savedDark = asV2(generateDarkPaletteShared(savedLight, config));
