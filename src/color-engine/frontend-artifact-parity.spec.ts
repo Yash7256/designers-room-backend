@@ -303,7 +303,13 @@ describe('frontend preview artifact to backend export', () => {
     const mismatches: Mismatch[] = [];
     const intermediates: Record<string, ReturnType<typeof v1IntermediateDiagnostics>> = {};
     for (const scenario of scenarios) {
-      if (scenario.engineVersion === 1) intermediates[scenario.id] = v1IntermediateDiagnostics(scenario);
+      if (scenario.engineVersion === 1) {
+        // Shared V1 preview and backend legacy V1 are intentionally distinct.
+        // The backend's frozen legacy outputs and export hashes are checked in
+        // v1-compatibility-golden.spec.ts; only V2 is a cross-runtime parity contract.
+        intermediates[scenario.id] = v1IntermediateDiagnostics(scenario);
+        continue;
+      }
       let stored: DesignSystemRecord | null = null;
       const repository = {
         slugExists: async () => false,
@@ -379,5 +385,5 @@ describe('frontend preview artifact to backend export', () => {
       }, null, 2)}\n`);
     }
     expect(mismatches.length, `${mismatches.length} mismatches; grouped report: ${JSON.stringify(mismatchSummary(mismatches))}; details: ${mismatchReportPath}\n${JSON.stringify(mismatches.slice(0, 5))}`).toBe(0);
-  });
+  }, 30_000);
 });

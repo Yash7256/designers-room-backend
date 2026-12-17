@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
+import { PaletteEngineError } from '@dr/color-engine';
 import { Public } from '../auth/decorators/public.decorator.js';
 import {
   checkContrast,
@@ -564,6 +565,17 @@ export class McpController {
         },
       };
     } catch (error) {
+      if (error instanceof PaletteEngineError) {
+        return {
+          jsonrpc: '2.0',
+          id: id ?? null,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: error.message }],
+            structuredContent: { diagnostic: error.diagnostic },
+          },
+        };
+      }
       return {
         jsonrpc: '2.0',
         id: id ?? null,

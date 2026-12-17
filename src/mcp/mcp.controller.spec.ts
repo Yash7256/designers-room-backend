@@ -201,6 +201,30 @@ describe('McpController', () => {
     expect(outputs.get('monochrome')).not.toEqual(outputs.get('analogous'));
   });
 
+  it('returns structured engine diagnostics for an invalid saved palette', async () => {
+    const { controller, systems, request, response } = makeController();
+    systems.getOwned.mockResolvedValue(makeRecord({
+      config: { ...VALID_CONFIG, baseColors: { primary: 'not-a-color', secondary: null, accent: null } },
+    }) as never);
+
+    const result = await call(controller, request, response, {
+      jsonrpc: '2.0',
+      id: 101,
+      method: 'tools/call',
+      params: { name: 'get_color_tokens', arguments: { id: 'system-1', theme: 'light' } },
+    });
+
+    expect(result.result.isError).toBe(true);
+    expect(result.result.structuredContent.diagnostic).toMatchObject({
+      code: 'PALETTE_INVALID_INPUT',
+      category: 'invalid-input',
+      stage: 'input-validation',
+      recoverable: true,
+      suggestedAction: expect.any(String),
+    });
+    expect(JSON.stringify(result)).not.toContain('stack');
+  });
+
   it('updates a palette with an expected revision and mcp edit source', async () => {
     const { controller, systems, request, response } = makeController();
     systems.update.mockResolvedValue({ record: makeRecord({ revision: 5 }), latestVersionNo: 2 });

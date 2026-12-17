@@ -18,7 +18,9 @@
  */
 
 import {
+  configFailureDiagnostic,
   generatePalette as sharedGeneratePalette,
+  PaletteEngineError,
   resolveEngineVersion,
   validateConfig as sharedValidateConfig,
   parseConfig as sharedParseConfig,
@@ -103,7 +105,7 @@ export function validateConfigShared(value: unknown): ConfigValidationResult {
 
 export function parseConfigShared(value: unknown): DesignSystemConfigV1 {
   const result = validateConfigShared(value);
-  if (!result.valid) throw new Error(`Invalid design system config: ${result.errors.join('; ')}`);
+  if (!result.valid) throw new PaletteEngineError(configFailureDiagnostic(result.errors));
   return result.config;
 }
 
@@ -357,12 +359,25 @@ export function applyPaletteV2Overrides(
 }
 
 /** Role `.base` overrides address the scalar alias, never the generated scale. */
-function v2GenerationConfig(config: DesignSystemConfigV1): DesignSystemConfigV1 {
-  const overrides = { ...config.overrides };
+function v2GenerationConfig(config: DesignSystemConfigV1, mode: 'light' | 'dark'): DesignSystemConfigV1 {
+  const rawThemeOverrides = config.extensions?.['themeOverrides'];
+  const themeOverrides = rawThemeOverrides && typeof rawThemeOverrides === 'object' && !Array.isArray(rawThemeOverrides)
+    ? (rawThemeOverrides as Record<string, unknown>)[mode]
+    : undefined;
+  const overrides = {
+    ...(themeOverrides && typeof themeOverrides === 'object' && !Array.isArray(themeOverrides)
+      ? themeOverrides as Record<string, string>
+      : {}),
+    ...config.overrides,
+  };
   for (const role of ['primary', 'secondary', 'accent', 'neutral'] as const) {
     delete overrides[`${role}.base`];
   }
-  return { ...config, overrides };
+  // The bridge applies theme overrides after canonical generation. Prevent
+  // engines that support this extension natively from applying them twice.
+  const extensions = { ...config.extensions };
+  delete extensions['themeOverrides'];
+  return { ...config, extensions, overrides };
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +400,7 @@ export function generatePaletteShared(config: DesignSystemConfigV1, seed = 0): P
   }
 
   // v2 path: shared engine generates the palette.
-  const shared = sharedGeneratePalette(v2GenerationConfig(config) as unknown as PaletteConfig, seed, 'light');
+  const shared = sharedGeneratePalette(v2GenerationConfig(config, 'light') as unknown as PaletteConfig, seed, 'light');
   const palette = mapSharedPaletteToBackendV2(shared, config);
 
   // Apply themeOverrides from extensions (backend-only feature).
@@ -416,7 +431,7 @@ export function generateDarkPaletteShared(
   }
 
   // v2 path: re-run the shared engine in dark mode (more accurate than mirroring).
-  const shared = sharedGeneratePalette(v2GenerationConfig(config) as unknown as PaletteConfig, seed, 'dark');
+  const shared = sharedGeneratePalette(v2GenerationConfig(config, 'dark') as unknown as PaletteConfig, seed, 'dark');
   const palette = mapSharedPaletteToBackendV2(shared, config);
 
   const themeOverrides = config.extensions?.['themeOverrides'];

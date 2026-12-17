@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PaletteEngineError, toPaletteFailureDiagnostic } from '@dr/color-engine';
 import { AuditService } from '../auth/audit.service.js';
 import { generatePaletteShared, parseConfigShared } from '../color-engine/engine-bridge.js';
 import { exportDesignSystem, exportFilename } from '../color-engine/exporters.js';
@@ -71,9 +72,17 @@ export class ExportsService {
       );
     }
 
-    const config = parseConfigShared(record.config);
     const resolvedFormat = internalFormat(format);
-    const result = exportDesignSystem(config, generatePaletteShared(config), resolvedFormat);
+    let result: ExportResult;
+    try {
+      const config = parseConfigShared(record.config);
+      result = exportDesignSystem(config, generatePaletteShared(config), resolvedFormat);
+    } catch (error) {
+      const diagnostic = error instanceof PaletteEngineError
+        ? error.diagnostic
+        : toPaletteFailureDiagnostic(error, { stage: 'export', category: 'export-failure' });
+      throw new HttpException({ diagnostic }, HttpStatus.BAD_REQUEST);
+    }
     const responseFormat = canonicalFormat(resolvedFormat);
     await this.repository.recordExport(userId, id, responseFormat);
 
